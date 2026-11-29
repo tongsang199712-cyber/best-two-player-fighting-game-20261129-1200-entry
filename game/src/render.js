@@ -210,10 +210,16 @@ export class Renderer {
     if (lying) {
       ctx.rotate(dir * Math.PI / 2 * 0.92);
       ctx.translate(0, 6);
-    } else if (atk && atk.kind === 'dragon') {
+    } else if (atk && (atk.kind === 'dragon' || atk.kind === 'flamedp' || atk.kind === 'clawrise')) {
       ctx.rotate(dir * -0.42); // leaning into the rise
+    } else if (atk && atk.kind === 'swallow') {
+      ctx.rotate(dir * -0.3); // the leaping arc slash
+    } else if (atk && atk.kind === 'flykick') {
+      ctx.rotate(dir * 0.42); // the diving kick's diagonal
     } else if (atk && atk.kind === 'spin') {
       ctx.rotate(Math.sin(atk.frame * 0.9) * 0.16);
+    } else if (f.state === 'held') {
+      ctx.rotate(Math.sin(this.time / 3) * 0.05); // struggling in the grab
     } else if (f.state === 'jump' || (atk && atk.air)) {
       ctx.rotate(dir * -0.08);
     } else if (f.state === 'hit') {
@@ -252,7 +258,7 @@ export class Renderer {
       ctx.moveTo(0, hipY);
       ctx.lineTo(-30, hipY + 26);
       ctx.lineTo(-44, -4);
-    } else if (atk && atk.kind === 'dragon') {
+    } else if (atk && (atk.kind === 'dragon' || atk.kind === 'flamedp' || atk.kind === 'clawrise' || atk.kind === 'swallow')) {
       ctx.moveTo(0, hipY);
       ctx.lineTo(-14, hipY + 30);
       ctx.lineTo(-20, hipY + 52);
@@ -279,17 +285,18 @@ export class Renderer {
     }
     ctx.stroke();
 
-    // Torso: jacket with a bright chest stripe.
+    // Torso: the fighter's own costume colours (gi, jacket, gi…),
+    // falling back to the theme palette.
     const torso = ctx.createLinearGradient(-16, shoulderY, 16, hipY);
-    torso.addColorStop(0, d.light);
-    torso.addColorStop(0.45, d.main);
-    torso.addColorStop(1, d.dark);
+    torso.addColorStop(0, d.topLight || d.light);
+    torso.addColorStop(0.45, d.top || d.main);
+    torso.addColorStop(1, d.topDark || d.dark);
     ctx.fillStyle = torso;
     roundRect(ctx, -19, shoulderY - 4, 38, hipY - shoulderY + 10, 12);
     ctx.fill();
     ctx.fillStyle = d.accent;
     ctx.fillRect(-19, shoulderY + 12, 38, 5);
-    ctx.fillStyle = '#14101f';
+    ctx.fillStyle = d.belt || '#14101f';
     ctx.fillRect(-19, hipY - 2, 38, 7);
 
     // Head with hair and headband.
@@ -298,7 +305,7 @@ export class Renderer {
     ctx.beginPath();
     ctx.arc(6, headY, 15, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = d.main;
+    ctx.fillStyle = d.hairColor || d.main;
     if (d.hair === 'mohawk') {
       ctx.beginPath();
       ctx.moveTo(-6, headY - 8);
@@ -308,15 +315,37 @@ export class Renderer {
       ctx.lineTo(18, headY - 8);
       ctx.closePath();
       ctx.fill();
-    } else if (d.hair === 'spiky') {
+    } else if (d.hair === 'spiky' || d.hair === 'wild') {
+      // Enshin's wild flame-licked spikes (taller for 'wild').
+      const tall = d.hair === 'wild' ? 12 : 0;
       for (let i = 0; i < 5; i++) {
         ctx.beginPath();
         ctx.moveTo(-8 + i * 6, headY - 6);
-        ctx.lineTo(-4 + i * 6, headY - 24 - (i % 2) * 6);
+        ctx.lineTo(-4 + i * 6, headY - 24 - tall - (i % 2) * 6);
         ctx.lineTo(0 + i * 6, headY - 6);
         ctx.closePath();
         ctx.fill();
       }
+    } else if (d.hair === 'long') {
+      // Genya's long hair pouring down his back.
+      ctx.beginPath();
+      ctx.roundRect(-16, headY - 14, 15, 62, 6);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(2, headY - 12, 12, Math.PI, 0);
+      ctx.fill();
+    } else if (d.hair === 'tied') {
+      // Yukishiro's topknot and ponytail.
+      ctx.beginPath();
+      ctx.arc(6, headY - 16, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillRect(-8, headY - 14, 28, 7);
+      ctx.strokeStyle = d.hairColor || d.main;
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.moveTo(-4, headY - 10);
+      ctx.quadraticCurveTo(-20, headY + 6 + Math.sin(this.time / 16) * 3, -18, headY + 30);
+      ctx.stroke();
     } else if (d.hair === 'topknot') {
       ctx.beginPath();
       ctx.arc(6, headY - 16, 8, 0, Math.PI * 2);
@@ -387,8 +416,28 @@ export class Renderer {
         ctx.arc(30 + ext, shoulderY + 4, atk.kind === 'super' ? 26 : 16, 0, Math.PI * 2);
         ctx.fill();
       }
-    } else if (atk && atk.kind === 'dragon') {
-      // Rising fist straight up.
+    } else if (atk && atk.kind === 'groundflame') {
+      // One palm pressed low, driving the violet fire along the floor.
+      const ext = this.attackExtend(atk);
+      ctx.beginPath();
+      ctx.moveTo(4, shoulderY + 6);
+      ctx.lineTo(16 + ext * 0.7, shoulderY + 34);
+      ctx.stroke();
+      glove(18 + ext * 0.7, shoulderY + 34, 8);
+    } else if (atk && atk.kind === 'pillarCast') {
+      // Both palms raised to call the pillar down.
+      ctx.beginPath();
+      ctx.moveTo(4, shoulderY + 2);
+      ctx.lineTo(14, shoulderY - 34);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(2, shoulderY + 6);
+      ctx.lineTo(-8, shoulderY - 28);
+      ctx.stroke();
+      glove(15, shoulderY - 38, 8);
+      glove(-9, shoulderY - 32, 8);
+    } else if (atk && (atk.kind === 'dragon' || atk.kind === 'flamedp' || atk.kind === 'clawrise')) {
+      // Rising fist / claw straight up.
       ctx.beginPath();
       ctx.moveTo(4, shoulderY + 4);
       ctx.lineTo(16, shoulderY - 42);
@@ -401,7 +450,7 @@ export class Renderer {
       ctx.lineTo(16 + ext * 0.8, shoulderY + 6);
       ctx.stroke();
       glove(18 + ext * 0.8, shoulderY + 6, 9);
-    } else if (atk && (atk.kind === 'lp' || atk.kind === 'hp' || atk.kind === 'clp' || atk.kind === 'chp')) {
+    } else if (atk && (atk.kind === 'lp' || atk.kind === 'hp' || atk.kind === 'clp' || atk.kind === 'chp' || atk.kind.startsWith('chain'))) {
       const ext = this.attackExtend(atk);
       const low = atk.kind === 'clp' || atk.kind === 'chp';
       ctx.beginPath();
@@ -409,6 +458,47 @@ export class Renderer {
       ctx.lineTo(14 + ext, shoulderY + (low ? 22 : 2));
       ctx.stroke();
       glove(16 + ext, shoulderY + (low ? 22 : 2), atk.kind === 'hp' || atk.kind === 'chp' ? 10 : 9);
+    } else if (atk && (atk.kind === 'iaidash' || atk.kind === 'phantom' || atk.kind === 'snow')) {
+      // Horizontal draw-slash, arm fully committed.
+      const ext = this.attackExtend(atk);
+      ctx.beginPath();
+      ctx.moveTo(4, shoulderY + 4);
+      ctx.lineTo(18 + ext, shoulderY - 2);
+      ctx.stroke();
+      glove(20 + ext, shoulderY - 2, 8);
+    } else if (atk && atk.kind === 'swallow') {
+      // Upward arc slash against jump-ins.
+      const ext = this.attackExtend(atk);
+      ctx.beginPath();
+      ctx.moveTo(4, shoulderY + 4);
+      ctx.lineTo(12 + ext * 0.6, shoulderY - 34);
+      ctx.stroke();
+      glove(13 + ext * 0.6, shoulderY - 38, 8);
+    } else if (atk && (atk.kind === 'dashgrab' || atk.kind === 'superrave' || atk.kind === 'supercut')) {
+      if (atk.phase === 'cine') {
+        // The cinematic: alternating tearing strikes.
+        const ext = 30 + Math.sin((atk.cineT || 0) * 1.4) * 16;
+        ctx.beginPath();
+        ctx.moveTo(4, shoulderY + 4);
+        ctx.lineTo(14 + ext, shoulderY - 4);
+        ctx.stroke();
+        glove(16 + ext, shoulderY - 4, 9);
+      } else {
+        // Surging forward, arm reaching for the grab.
+        ctx.beginPath();
+        ctx.moveTo(4, shoulderY + 4);
+        ctx.lineTo(30, shoulderY + 2);
+        ctx.stroke();
+        glove(32, shoulderY + 2, 9);
+      }
+    } else if (f.state === 'held') {
+      // Caught: both arms thrown up, struggling.
+      const wob = Math.sin(this.time / 3) * 4;
+      ctx.beginPath();
+      ctx.moveTo(4, shoulderY + 4);
+      ctx.lineTo(16 + wob, shoulderY - 30);
+      ctx.stroke();
+      glove(17 + wob, shoulderY - 34, 8);
     } else if (atk) {
       // Kick family: front arm swings back for balance.
       ctx.beginPath();
@@ -422,6 +512,14 @@ export class Renderer {
       ctx.lineTo(14, shoulderY - 38);
       ctx.stroke();
       glove(15, shoulderY - 42, 9);
+    } else if (d.id === 'yukishiro' && f.state === 'idle' && (this.time % 460) >= 300 && (this.time % 460) < 336) {
+      // The frail swordsman coughs into his sleeve.
+      ctx.beginPath();
+      ctx.moveTo(4, shoulderY + 4);
+      ctx.lineTo(18, shoulderY - 12);
+      ctx.lineTo(10, headY + 8);
+      ctx.stroke();
+      glove(10, headY + 10, 7);
     } else {
       const guardBob = Math.sin(this.time / 18) * 2;
       ctx.beginPath();
@@ -445,6 +543,17 @@ export class Renderer {
       ctx.beginPath();
       ctx.arc(54 + ext, hipY - 30, 9, 0, Math.PI * 2);
       ctx.fill();
+    } else if (atk && atk.kind === 'flykick') {
+      // The diving kick: front leg spears down-forward, back leg trails.
+      ctx.beginPath();
+      ctx.moveTo(0, hipY);
+      ctx.lineTo(30, hipY + 16);
+      ctx.lineTo(58, hipY + 34);
+      ctx.stroke();
+      ctx.fillStyle = d.dark;
+      ctx.beginPath();
+      ctx.arc(60, hipY + 35, 9, 0, Math.PI * 2);
+      ctx.fill();
     } else if (atk && (atk.kind === 'clk' || atk.kind === 'chk')) {
       // Low sweep along the floor.
       const ext = this.attackExtend(atk);
@@ -457,7 +566,7 @@ export class Renderer {
       ctx.beginPath();
       ctx.arc(58 + ext, -4, 9, 0, Math.PI * 2);
       ctx.fill();
-    } else if (atk && atk.kind === 'dragon') {
+    } else if (atk && (atk.kind === 'dragon' || atk.kind === 'flamedp' || atk.kind === 'clawrise' || atk.kind === 'swallow')) {
       // Knee tucked up under the rising body.
       ctx.beginPath();
       ctx.moveTo(0, hipY);
@@ -474,6 +583,56 @@ export class Renderer {
       ctx.beginPath();
       ctx.arc(18 + legSwing, -2, 9, 0, Math.PI * 2);
       ctx.fill();
+    }
+
+    // Yukishiro's blade — the roster's only weapon. Drawn long on the
+    // slash arts, short on his normal cuts, sheathed at the hip else.
+    if (d.weapon === 'sword' && !lying) {
+      const slashKinds = ['iaidash', 'phantom', 'snow', 'swallow', 'supercut'];
+      ctx.lineCap = 'round';
+      if (atk && slashKinds.includes(atk.kind)) {
+        const ext = this.attackExtend(atk);
+        ctx.strokeStyle = '#dfeeff';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.moveTo(20 + ext, shoulderY - 2);
+        ctx.lineTo(74 + ext, shoulderY - 10);
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(20 + ext, shoulderY - 2);
+        ctx.lineTo(74 + ext, shoulderY - 10);
+        ctx.stroke();
+        // Slash arc whoosh.
+        ctx.strokeStyle = 'rgba(190,233,255,0.5)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(30, shoulderY - 4, 62 + ext * 0.5, -0.5, 0.45);
+        ctx.stroke();
+      } else if (atk && (atk.kind === 'lp' || atk.kind === 'hp' || atk.kind === 'clp' || atk.kind === 'chp')) {
+        const ext = this.attackExtend(atk);
+        ctx.strokeStyle = '#dfeeff';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.moveTo(16 + ext, shoulderY + 2);
+        ctx.lineTo(52 + ext, shoulderY - 2);
+        ctx.stroke();
+      } else if (!atk) {
+        // Sheathed katana riding the hip.
+        ctx.strokeStyle = '#1d2b4a';
+        ctx.lineWidth = 7;
+        ctx.beginPath();
+        ctx.moveTo(-8, hipY + 2);
+        ctx.lineTo(-30, hipY + 18);
+        ctx.stroke();
+        ctx.strokeStyle = '#f4f1e8';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(-8, hipY + 2);
+        ctx.lineTo(-15, hipY + 8);
+        ctx.stroke();
+      }
     }
 
     // Full-meter aura.
@@ -495,6 +654,48 @@ export class Renderer {
     const ctx = this.ctx;
     for (const pr of game.projectiles) {
       const d = pr.owner.def;
+      if (pr.kind === 'groundflame') {
+        // Violet fire crawling along the floor.
+        ctx.save();
+        ctx.translate(pr.x, GROUND_Y);
+        const flick = Math.sin(this.time / 3 + pr.x * 0.05) * 4;
+        const gg = ctx.createRadialGradient(0, -14, 2, 0, -14, 46);
+        gg.addColorStop(0, '#ffffff');
+        gg.addColorStop(0.3, d.accent);
+        gg.addColorStop(0.7, d.main);
+        gg.addColorStop(1, d.main + '00');
+        ctx.fillStyle = gg;
+        ctx.beginPath();
+        ctx.ellipse(0, -14, 34, 26 + flick, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = d.main;
+        for (let i = -2; i <= 2; i++) {
+          const th = 22 + Math.sin(this.time / 4 + i * 1.7) * 8;
+          ctx.beginPath();
+          ctx.ellipse(i * 11, -th / 2, 6, th / 2, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+        continue;
+      }
+      if (pr.kind === 'pillar') {
+        // Enshin's flame pillar: a roaring column where the foe stood.
+        ctx.save();
+        const wob = Math.sin(this.time / 2.3) * 7;
+        const w = pr.boxW / 2 + wob;
+        const grad = ctx.createLinearGradient(pr.x - w, 0, pr.x + w, 0);
+        grad.addColorStop(0, 'rgba(255,61,0,0)');
+        grad.addColorStop(0.25, 'rgba(255,61,0,0.55)');
+        grad.addColorStop(0.5, 'rgba(255,196,107,0.95)');
+        grad.addColorStop(0.75, 'rgba(255,122,26,0.55)');
+        grad.addColorStop(1, 'rgba(255,61,0,0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(pr.x - w, GROUND_Y - pr.boxH, w * 2, pr.boxH);
+        ctx.fillStyle = 'rgba(255,255,255,0.75)';
+        ctx.fillRect(pr.x - 7 + wob * 0.3, GROUND_Y - pr.boxH + 16, 14, pr.boxH - 16);
+        ctx.restore();
+        continue;
+      }
       ctx.save();
       ctx.translate(pr.x, pr.y);
       ctx.rotate(pr.spin);
@@ -645,7 +846,7 @@ export class Renderer {
     ctx.font = '13px Arial, sans-serif';
     ctx.fillStyle = 'rgba(255,255,255,0.5)';
     ctx.textAlign = 'center';
-    ctx.fillText('P1: A/D move · W jump · S crouch · J/K/U/I attacks · hold away to guard      P2: Arrows · , . / RShift attacks      ↓→+P projectile · →↓→+P uppercut · ↓←+K spin · M mute', 640, VIEW_H - 8);
+    ctx.fillText('P1: A/D move · W jump · S crouch · J/K/U/I attacks · hold away to walk back + guard      P2: Arrows · , . / RShift      P pause + move lists      M mute', 640, VIEW_H - 8);
   }
 
   meterBar(x, y, f, flip) {

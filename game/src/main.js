@@ -45,7 +45,7 @@ function stageShot(shot) {
     game.sel = { p1: 0, p2: 1, p1Locked: false, p2Locked: false };
     return;
   }
-  game.startMatch('ember', 'volt', false);
+  game.startMatch('sosuke', 'enshin', false);
   game.phase = 'fight';
   game.phaseT = 0;
   game.banner = null;
@@ -61,7 +61,7 @@ function stageShot(shot) {
     game.p1.meter = 62;
     game.p2.meter = 88;
     game.timer = 43;
-    // P1 has just thrown a projectile; P2 is caught mid-spin-kick.
+    // P1 has just thrown a wave; P2 is caught mid diving-kick.
     game.p1.x = 470;
     game.p2.x = 830;
     game.p1.startAttack('fireball');
@@ -70,9 +70,13 @@ function stageShot(shot) {
     game.projectiles.push({
       kind: 'fireball', owner: game.p1, x: 600, y: game.p1.y - 132,
       vx: 7.5, r: 17, life: 200, spin: 2,
+      att: game.p1.attackData(), hits: 1, hitCount: 0, lastHitAt: -99,
     });
-    game.p2.startAttack('spin');
-    game.p2.attack.frame = 13;
+    game.p2.startAttack('flykick');
+    game.p2.attack.frame = 11;
+    game.p2.attack.phase = 'fly';
+    game.p2.y = 548;
+    game.p2.onGround = false;
     game.shotCycle = 'fight';
     game.spawnSparks(700, 540, '#ffb347', 12);
   } else if (shot === 'clash') {
@@ -102,7 +106,7 @@ function stageShot(shot) {
     game.p1.roundsWon = 1;
     game.p2.roundsWon = 0;
     game.timer = 22;
-    game.setBanner('K.O.!', 'EMBER takes the round', '#ff3b30', 100000);
+    game.setBanner('K.O.!', 'SOSUKE takes the round', '#ff3b30', 100000);
     game.spawnSparks(720, 560, '#ff4d2e', 24);
     game.fx.ring(720, 560, '#ffd23e');
   }

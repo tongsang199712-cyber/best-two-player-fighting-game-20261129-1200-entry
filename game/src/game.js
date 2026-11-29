@@ -1,11 +1,12 @@
-// Neon Clash DX — game flow: title, character select, rounds, KO,
-// rematch. Owns the two fighters, the projectiles, the timer, hitstop,
-// particles, announcements and the CPU opponent used in 1P mode.
+// Neon Clash DX — BUILD 3 game flow: title, character select, rounds,
+// KO, rematch. Owns the two fighters, the projectiles (waves, ground
+// flames, flame pillars), the timer, hitstop, particles, afterimage
+// trails, the super-art freeze, pause with both move lists,
+// announcements and the CPU opponent used in 1P mode.
 
-import { ATTACKS, BUILD, FIGHTERS, PROJECTILE, ROUND_TIME, ROUNDS_TO_WIN, fighterById } from './config.js';
+import { ATTACKS, BUILD, CHAINS, FIGHTERS, GROUND_Y, NORMAL_NOTES, PROJECTILE, ROUND_TIME, ROUNDS_TO_WIN, VIEW_H, VIEW_W, fighterById } from './config.js';
 import { Fighter, resolveHits } from './fighter.js';
 import { Renderer } from './render.js';
-import { VIEW_H, VIEW_W } from './config.js';
 import { P1_KEYS, P2_KEYS } from './input.js';
 
 const START_X = { p1: 420, p2: 860 };
@@ -29,17 +30,24 @@ export class Game {
     this.particles = [];
     this.floatTexts = [];
     this.projectiles = [];
+    this.ghosts = []; // afterimage snapshots of dash-arts poses
     this.shake = 0;
     this.hitstop = 0; // frames the fight freezes on a landed blow
     this.slowmo = 0; // frames of KO slow-motion
     this.flashT = 0;
     this.flashColor = '#ffffff';
+    this.freezeT = 0; // super-art / KO full freeze frames
+    this.zoomT = 0; // camera push-in envelope for the freeze
+    this.zoomF = null; // the fighter the camera pushes in on
+    this.koFreezeDone = false;
+    this.paused = false;
+    this._pauseAt = -99;
     this.endTimer = -1; // frames between a KO and the round banner
     this.banner = null; // { main, sub, color, until, scale }
     this.sel = { p1: 0, p2: 1, p1Locked: false, p2Locked: false };
     this.winner = null;
     this.roundWinner = null;
-    this.cpuBrain = { nextThink: 0, plan: 'approach', until: 0, specialAt: 0 };
+    this.cpuBrain = { nextThink: 0, plan: 'approach', until: 0, specialAt: 0, chain: 0 };
     this._titleT = 0;
     this._slowAcc = 0;
   }
@@ -55,22 +63,48 @@ export class Game {
       dust: (x, y) => this.spawnDust(x, y, 6),
       hitstop: (n) => { this.hitstop = Math.max(this.hitstop, n); },
       flash: (color) => { this.flashT = 6; this.flashColor = color; },
-      spawnProjectile: (owner, kind) => this.spawnProjectile(owner, kind),
+      spawnProjectile: (owner, kind, strength) => this.spawnProjectile(owner, kind, strength),
+      spawnPillar: (owner, targetX) => this.spawnPillar(owner, targetX),
+      burst: (x, y, weapon, big) => this.spawnBurst(x, y, weapon, big),
+      superFreeze: (fighter) => this.superFreeze(fighter),
     };
   }
 
-  spawnProjectile(owner, kind) {
+  spawnProjectile(owner, kind, strength) {
+    const att = owner.attackData();
+    if (kind === 'groundflame') {
+      this.projectiles.push({
+        kind, owner, att, hits: 1, hitCount: 0, lastHitAt: -99,
+        x: owner.x + owner.facing * 56, y: GROUND_Y - 26,
+        vx: owner.facing * 7.4, r: 22, life: 150, spin: Math.random() * 6,
+      });
+      return;
+    }
     const isSuper = kind === 'super';
+    const speed = isSuper ? 8.4
+      : (strength === 'H' ? owner.def.projSpeedH : owner.def.projSpeedL);
     this.projectiles.push({
-      kind,
-      owner,
+      kind, owner, att, hits: isSuper ? 3 : 1, hitCount: 0, lastHitAt: -99,
       x: owner.x + owner.facing * 62,
       y: owner.y - 132,
-      vx: owner.facing * owner.def.projSpeed * (isSuper ? 0.92 : 1),
+      vx: owner.facing * speed,
       r: isSuper ? PROJECTILE.superR : PROJECTILE.r,
       life: PROJECTILE.life,
       spin: Math.random() * 6,
     });
+  }
+
+  // Enshin's super: a pillar of fire erupting where the foe stands.
+  spawnPillar(owner, targetX) {
+    const x = Math.max(120, Math.min(VIEW_W - 120, targetX));
+    this.projectiles.push({
+      kind: 'pillar', owner, x, y: GROUND_Y, vx: 0, r: 50,
+      boxW: 100, boxH: 320, life: 46, spin: 0,
+      hits: 4, hitCount: 0, lastHitAt: -99,
+      att: { dmg: 8, hitstun: 14, blockstun: 9, kb: 6, launch: 0, level: 'mid', hard: false, hitstop: 6, chip: 2, kind: 'pillar' },
+    });
+    this.spawnBurst(x, GROUND_Y - 50, 'flame', true);
+    this.shake = Math.max(this.shake, 6);
   }
 
   spawnSparks(x, y, color, n) {
@@ -94,6 +128,53 @@ export class Game {
         life: 18 + Math.random() * 10, maxLife: 28, size: 4 + Math.random() * 4,
       });
     }
+  }
+
+  // Elemental burst for special-move hits — embers for flame, violet
+  // wisps for claw, blade streaks and a ring for sword, a ki ring for
+  // the wave arts. All procedural particles.
+  spawnBurst(x, y, weapon, big) {
+    const palettes = {
+      flame: ['#ff7a1a', '#ffc46b', '#ff3d00', '#ffe95e'],
+      claw: ['#9b30ff', '#d9a5ff', '#e08cff', '#7ad7ff'],
+      sword: ['#eaf7ff', '#bfe9ff', '#ffffff'],
+      fist: ['#9fc2ff', '#cfe4ff', '#ffd23e'],
+    };
+    const cols = palettes[weapon] || palettes.fist;
+    const n = big ? 26 : 15;
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = 2 + Math.random() * (big ? 8 : 5.5);
+      this.particles.push({
+        kind: 'spark', x, y, color: cols[i % cols.length],
+        vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - (weapon === 'flame' ? 2.4 : 1.2),
+        life: 14 + Math.random() * 12, maxLife: 26, size: 2,
+      });
+    }
+    if (weapon === 'sword' || weapon === 'fist' || big) {
+      this.particles.push({
+        kind: 'ring', x, y, color: cols[0], size: big ? 30 : 20,
+        life: 20, maxLife: 20, vx: 0, vy: 0,
+      });
+    }
+  }
+
+  // The super-art freeze (SF-style): the world stops for ~0.4s, the
+  // stage darkens, the camera pushes in on the activator — then the
+  // art releases. Also used, shorter, on the round-ending hit.
+  superFreeze(fighter) {
+    this.freezeT = 24;
+    this.zoomT = 36;
+    this.zoomF = fighter;
+    this.sound.superCast(fighter.def.weapon);
+    this.shake = Math.max(this.shake, 3);
+  }
+
+  zoomEnv() {
+    if (this.zoomT <= 0 || !this.zoomF) return 0;
+    const total = 36;
+    const elapsed = total - this.zoomT;
+    return Math.min(Math.min(1, elapsed / 4), this.zoomT < 9 ? this.zoomT / 9 : 1);
   }
 
   startMatch(p1Id, p2Id, vsCpu) {
@@ -124,8 +205,14 @@ export class Game {
     }
     this.p1.facing = 1; this.p2.facing = -1;
     this.projectiles = [];
+    this.ghosts = [];
     this.hitstop = 0;
     this.slowmo = 0;
+    this.freezeT = 0;
+    this.zoomT = 0;
+    this.zoomF = null;
+    this.koFreezeDone = false;
+    this.paused = false;
     this.endTimer = -1;
     this.timer = ROUND_TIME;
     this.timerAcc = 0;
@@ -162,6 +249,24 @@ export class Game {
   update() {
     this.time++;
     this.phaseT++;
+
+    // Pause (fight phase): P or Esc freezes the match and shows both
+    // move lists. Latched so one key press toggles exactly once even
+    // when the fixed-step loop runs several updates per frame.
+    if (this.phase === 'fight') {
+      if (this.input.wasPressed(['KeyP', 'Escape']) && this.time - this._pauseAt > 8) {
+        this.paused = !this.paused;
+        this._pauseAt = this.time;
+        this.sound.select();
+      }
+      if (this.paused) return;
+    }
+
+    // BGM follows the phase: menu loop off the fight, battle loop in it.
+    this.sound.musicFor(
+      this.phase === 'fight' || this.phase === 'roundEnd' || this.phase === 'intro'
+        ? 'fight' : 'select');
+
     if (this.shake > 0) this.shake *= 0.88;
     if (this.shake < 0.3) this.shake = 0;
     if (this.flashT > 0) this.flashT--;
@@ -174,6 +279,8 @@ export class Game {
     this.particles = this.particles.filter((p) => p.life > 0);
     for (const t of this.floatTexts) { t.life--; t.y -= 1.2; }
     this.floatTexts = this.floatTexts.filter((t) => t.life > 0);
+    for (const g of this.ghosts) g.life--;
+    this.ghosts = this.ghosts.filter((g) => g.life > 0);
 
     if (this.phase === 'title') {
       this._titleT++;
@@ -182,10 +289,12 @@ export class Game {
         this.sound.select();
         this.phase = 'select';
         this.phaseT = 0;
+        this.vsCpu = false;
         this.sel = { p1: 0, p2: 1, p1Locked: false, p2Locked: false };
       }
       if (this.input.wasPressed(['KeyC'])) {
         this.sound.unlock();
+        this.sound.select();
         this.vsCpu = true;
         this.phase = 'select';
         this.phaseT = 0;
@@ -212,7 +321,14 @@ export class Game {
     }
 
     if (this.phase === 'fight') {
-      // Hitstop: the whole fight holds its breath for a few frames.
+      // Super-art freeze: the whole fight holds its breath.
+      if (this.freezeT > 0) {
+        this.freezeT--;
+        if (this.zoomT > 0) this.zoomT--;
+        return;
+      }
+      if (this.zoomT > 0) this.zoomT--;
+      // Hitstop: the whole fight freezes for a few frames on a blow.
       if (this.hitstop > 0) { this.hitstop--; return; }
       // KO slow-motion: run the fight at a third of the speed.
       if (this.slowmo > 0) {
@@ -230,6 +346,20 @@ export class Game {
       this.p1.separateFrom(this.p2);
       resolveHits(this.p1, this.p2, this.fx);
       this.updateProjectiles();
+      // Afterimage snapshots for the dash arts.
+      if (this.time % 2 === 0) {
+        for (const f of [this.p1, this.p2]) {
+          if (f.trailOn() && this.ghosts.length < 44) {
+            const snap = Object.assign(Object.create(Object.getPrototypeOf(f)), f);
+            snap.attack = f.attack ? { ...f.attack } : null;
+            snap.meter = 0;
+            snap.flash = 0;
+            snap.invulnT = 0;
+            snap.life = 13;
+            this.ghosts.push(snap);
+          }
+        }
+      }
       if (this.clashLoop) {
         if (this.p1.state === 'idle' && !this.p1.ko) this.p1.startAttack('lp');
         if (this.p2.state === 'idle' && !this.p2.ko) this.p2.startAttack('hk');
@@ -238,7 +368,7 @@ export class Game {
         // Screenshot staging: keep the signature moves cycling forever.
         if (this.p2.x - this.p1.x < 280) { this.p1.x = 470; this.p2.x = 830; }
         if (this.p1.state === 'idle' && !this.p1.ko && this.projectiles.length === 0) this.p1.startAttack('fireball');
-        if (this.p2.state === 'idle' && !this.p2.ko) this.p2.startAttack('spin');
+        if (this.p2.state === 'idle' && !this.p2.ko) this.p2.startAttack(this.p2.def.slots.qcbK || 'flykick');
       }
 
       if (this.endTimer >= 0) {
@@ -250,7 +380,13 @@ export class Game {
         return;
       }
       if (this.p1.ko || this.p2.ko) {
-        // Let the fall play out in slow motion before the banner.
+        // Round-ending hit: freeze on the winner, then slow motion.
+        if (!this.koFreezeDone) {
+          this.koFreezeDone = true;
+          this.freezeT = 12;
+          this.zoomT = 22;
+          this.zoomF = this.p1.ko ? this.p2 : this.p1;
+        }
         this.endTimer = 52;
         this.slowmo = 46;
         this.hitstop = Math.max(this.hitstop, 8);
@@ -299,8 +435,39 @@ export class Game {
   updateProjectiles() {
     const alive = [];
     for (const pr of this.projectiles) {
-      pr.x += pr.vx;
       pr.life--;
+      if (pr.kind === 'pillar') {
+        // A stationary column of fire: rhythmic multi-hits, the last
+        // one launches. Yukishiro's phantom advance slips through it.
+        const foe = pr.owner === this.p1 ? this.p2 : this.p1;
+        if (this.time % 3 === 0) {
+          this.particles.push({
+            kind: 'spark', x: pr.x + (Math.random() - 0.5) * 70, y: GROUND_Y - Math.random() * 260,
+            color: ['#ff7a1a', '#ffc46b', '#ff3d00'][Math.floor(Math.random() * 3)],
+            vx: (Math.random() - 0.5) * 1.5, vy: -2 - Math.random() * 2,
+            life: 12 + Math.random() * 8, maxLife: 20, size: 2,
+          });
+        }
+        const body = foe.bodyBox();
+        const overlap = pr.x - pr.boxW / 2 < body.x + body.w && pr.x + pr.boxW / 2 > body.x &&
+          GROUND_Y - pr.boxH < body.y + body.h && GROUND_Y > body.y;
+        if (overlap && pr.hitCount < pr.hits && this.time - pr.lastHitAt >= 8 &&
+            !(foe.phasing && foe.phasing())) {
+          const att = { ...pr.att };
+          if (pr.hitCount === pr.hits - 1) { att.hard = true; att.launch = -7; }
+          const res = foe.receiveHit(att, pr.owner, this.fx);
+          if (res !== 'whiff') {
+            pr.hitCount++;
+            pr.lastHitAt = this.time;
+            this.spawnBurst(foe.x, foe.y - 120, 'flame', true);
+            this.sound.flameHit();
+            this.shake = Math.max(this.shake, 5);
+          }
+        }
+        if (pr.life > 0) alive.push(pr);
+        continue;
+      }
+      pr.x += pr.vx;
       pr.spin += 0.35;
       // Trail sparks.
       if (Math.random() < 0.7) {
@@ -311,31 +478,35 @@ export class Game {
         });
       }
       let dead = pr.life <= 0 || pr.x < 20 || pr.x > VIEW_W - 20;
-      // Projectile clash: opposing shots cancel (supers plough through).
-      for (const other of this.projectiles) {
-        if (other === pr || other.owner === pr.owner || other.life <= 0) continue;
-        if (Math.abs(other.x - pr.x) < pr.r + other.r && Math.abs(other.y - pr.y) < pr.r + other.r) {
-          if (pr.kind === 'super' && other.kind !== 'super') { other.life = 0; this.spawnSparks(other.x, other.y, '#ffffff', 10); }
-          else if (other.kind === 'super' && pr.kind !== 'super') { dead = true; this.spawnSparks(pr.x, pr.y, '#ffffff', 10); }
-          else { dead = true; other.life = 0; this.spawnSparks(pr.x, pr.y, '#ffffff', 14); this.sound.block(); }
+      // Projectile clash: opposing waves cancel (supers plough through).
+      if (pr.kind === 'fireball' || pr.kind === 'super') {
+        for (const other of this.projectiles) {
+          if (other === pr || other.owner === pr.owner || other.life <= 0) continue;
+          if (other.kind !== 'fireball' && other.kind !== 'super') continue;
+          if (Math.abs(other.x - pr.x) < pr.r + other.r && Math.abs(other.y - pr.y) < pr.r + other.r) {
+            if (pr.kind === 'super' && other.kind !== 'super') { other.life = 0; this.spawnSparks(other.x, other.y, '#ffffff', 10); }
+            else if (other.kind === 'super' && pr.kind !== 'super') { dead = true; this.spawnSparks(pr.x, pr.y, '#ffffff', 10); }
+            else { dead = true; other.life = 0; this.spawnSparks(pr.x, pr.y, '#ffffff', 14); this.sound.block(); }
+          }
         }
       }
       if (!dead) {
         const foe = pr.owner === this.p1 ? this.p2 : this.p1;
         const body = foe.bodyBox();
-        const hit = foe.state !== 'down' && foe.state !== 'getup' &&
+        const hit = !(foe.phasing && foe.phasing()) &&
+          foe.state !== 'down' && foe.state !== 'getup' &&
           pr.x + pr.r > body.x && pr.x - pr.r < body.x + body.w &&
           pr.y + pr.r > body.y && pr.y - pr.r < body.y + body.h;
-        if (hit) {
-          const base = pr.kind === 'super' ? ATTACKS.super : ATTACKS.fireball;
-          const att = { ...base, kind: pr.kind === 'super' ? 'super' : 'fireball' };
-          if (pr.kind !== 'super') att.dmg = pr.owner.def.projDmg;
-          const result = foe.receiveHit(att, pr.owner, this.fx);
+        if (hit && pr.hitCount < (pr.hits || 1) && this.time - pr.lastHitAt >= 8) {
+          const result = foe.receiveHit({ ...pr.att, kind: pr.kind }, pr.owner, this.fx);
           if (result !== 'whiff') {
-            dead = true;
-            this.spawnSparks(pr.x, pr.y, pr.owner.def.light, pr.kind === 'super' ? 26 : 14);
-            this.fx.shake(pr.kind === 'super' ? 9 : 4);
-            this.sound[pr.kind === 'super' ? 'kick' : 'punch']();
+            pr.hitCount++;
+            pr.lastHitAt = this.time;
+            this.spawnSparks(pr.x, pr.y, pr.owner.def.light, pr.kind === 'super' ? 22 : 14);
+            if (pr.kind === 'groundflame') this.spawnBurst(pr.x, pr.y, 'claw', false);
+            this.shake = Math.max(this.shake, pr.kind === 'super' ? 7 : 4);
+            this.sound[pr.kind === 'groundflame' ? 'flameHit' : pr.kind === 'super' ? 'burst' : 'punch']();
+            if (pr.hitCount >= (pr.hits || 1)) dead = true;
           } else if (foe.invulnT > 0) {
             dead = true; // the uppercut bats the shot away
             this.spawnSparks(pr.x, pr.y, '#ffffff', 10);
@@ -380,31 +551,46 @@ export class Game {
     }
   }
 
-  // Single-player brain: walk in, strike in range, throw fireballs from
-  // afar, anti-air jump-ins, guard lows and highs, spend the super.
+  // Single-player brain: walk in, strike in range, use each fighter's
+  // own arts through the move slots (chains included), anti-air
+  // jump-ins, guard lows and highs, spend the super.
   cpuControl() {
     const ctl = this.emptyCtl();
     const me = this.p2;
     const foe = this.p1;
     if (me.busy || me.ko) return ctl;
+    const b = this.cpuBrain;
+    // Rekka follow-through: keep pressing punch to chase the chain.
+    if (me.attack && CHAINS[me.attack.kind] && b.chain > 0) {
+      ctl.lpPressed = true;
+      b.chain--;
+      return ctl;
+    }
     const dist = Math.abs(foe.x - me.x);
     const dirToFoe = foe.x > me.x ? 1 : -1;
-    const b = this.cpuBrain;
+    const slots = me.def.slots;
     if (this.time > b.until) {
       const r = Math.random();
-      if (dist > 420) b.plan = r < 0.6 ? 'fireball' : 'approach';
-      else if (dist > 150) b.plan = r < 0.55 ? 'approach' : r < 0.75 ? 'jump-in' : 'fireball';
-      else if (r < 0.5) b.plan = 'attack';
-      else if (r < 0.62) b.plan = 'block';
-      else if (r < 0.74) b.plan = 'sweep';
-      else if (r < 0.84) b.plan = 'retreat';
+      if (dist > 420) b.plan = r < 0.55 ? 'qcfP' : r < 0.8 ? 'approach' : 'qcbK';
+      else if (dist > 170) b.plan = r < 0.45 ? 'approach' : r < 0.65 ? 'jump-in' : r < 0.85 ? 'qcfP' : 'qcbK';
+      else if (r < 0.42) b.plan = 'attack';
+      else if (r < 0.54) b.plan = 'block';
+      else if (r < 0.64) b.plan = 'sweep';
+      else if (r < 0.74) b.plan = 'retreat';
+      else if (r < 0.86 && slots.qcfK) b.plan = 'qcfK';
       else b.plan = 'jump-in';
-      if (foe.state === 'jump' && dist < 240 && Math.random() < 0.5) b.plan = 'dragon';
-      if (me.meter >= 100 && dist > 200) b.plan = 'super';
+      if (foe.state === 'jump' && dist < 240 && Math.random() < 0.55 && slots.dpP) b.plan = 'dpP';
+      if (me.meter >= 100 && dist > 200) b.plan = 'superKind';
       b.until = this.time + 25 + Math.random() * 40;
     }
     const toward = dirToFoe === 1 ? 'right' : 'left';
     const away = dirToFoe === 1 ? 'left' : 'right';
+    const useSlot = (slot) => {
+      if (!slots[slot]) { ctl[toward] = true; return; }
+      ctl.special = slot;
+      const kind = slots[slot];
+      if (CHAINS[kind]) b.chain = 2;
+    };
     if (b.plan === 'approach') {
       ctl[toward] = true;
     } else if (b.plan === 'retreat' || b.plan === 'block') {
@@ -426,12 +612,8 @@ export class Game {
     } else if (b.plan === 'sweep') {
       if (dist > 130) ctl[toward] = true;
       else { ctl.down = true; ctl.hkPressed = true; }
-    } else if (b.plan === 'fireball') {
-      ctl.special = 'fireball';
-    } else if (b.plan === 'dragon') {
-      ctl.special = 'dragon';
-    } else if (b.plan === 'super') {
-      ctl.special = 'super';
+    } else {
+      useSlot(b.plan); // qcfP / dpP / qcbK / qcfK / superKind
     }
     return ctl;
   }
@@ -442,14 +624,46 @@ export class Game {
     if (this.shake > 0.5) {
       ctx.translate((Math.random() - 0.5) * this.shake, (Math.random() - 0.5) * this.shake);
     }
+    // Super-art camera push-in, centred on the activator.
+    const env = this.zoomEnv();
+    if (env > 0 && this.zoomF && this.phase !== 'title' && this.phase !== 'select') {
+      const z = 1 + 0.26 * env;
+      const cx = this.zoomF.x;
+      const cy = this.zoomF.y - 110;
+      ctx.translate(cx, cy);
+      ctx.scale(z, z);
+      ctx.translate(-cx, -cy);
+    }
     this.renderer.drawArena(this.time);
     if (this.phase === 'title') {
       this.renderTitle();
     } else if (this.phase === 'select') {
       this.renderSelect();
     } else {
+      // Under a super art the stage darkens and the activator glows.
+      if (env > 0) {
+        ctx.fillStyle = `rgba(4,4,18,${0.52 * env})`;
+        ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+        if (this.zoomF) {
+          const g = ctx.createRadialGradient(this.zoomF.x, this.zoomF.y - 100, 20, this.zoomF.x, this.zoomF.y - 100, 215);
+          g.addColorStop(0, this.zoomF.def.accent + 'aa');
+          g.addColorStop(1, this.zoomF.def.accent + '00');
+          ctx.fillStyle = g;
+          ctx.fillRect(this.zoomF.x - 225, this.zoomF.y - 325, 450, 450);
+        }
+      }
       if (this.p1) this.renderer.drawShadow(this.p1);
       if (this.p2) this.renderer.drawShadow(this.p2);
+      for (const g of this.ghosts) {
+        ctx.save();
+        ctx.globalAlpha = 0.30 * (g.life / 13);
+        this.renderer.drawFighter(g);
+        ctx.globalAlpha = 0.16 * (g.life / 13);
+        ctx.fillStyle = g.def.main;
+        const b = g.bodyBox();
+        ctx.fillRect(b.x, b.y, b.w, b.h);
+        ctx.restore();
+      }
       if (this.p1) this.renderer.drawFighter(this.p1);
       if (this.p2) this.renderer.drawFighter(this.p2);
       this.renderer.drawProjectiles(this);
@@ -470,8 +684,79 @@ export class Game {
         ctx.fillRect(0, 0, VIEW_W, VIEW_H);
         this.renderer.centerBanner(`${this.winner.name} WINS!`, 'Enter — rematch · Esc — title', '#ffd23e', 1.2);
       }
+      if (this.paused) this.renderPause();
     }
     ctx.restore();
+  }
+
+  // One fighter's full move list panel (select screen + pause overlay).
+  drawMovePanel(x, y, w, def, tag, tagColor, keysLine) {
+    const ctx = this.ctx;
+    const h = 208;
+    ctx.fillStyle = 'rgba(8,10,26,0.9)';
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 10);
+    ctx.fill();
+    ctx.strokeStyle = tagColor;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 10);
+    ctx.stroke();
+    ctx.textAlign = 'left';
+    ctx.fillStyle = tagColor;
+    ctx.font = '900 14px Arial, sans-serif';
+    ctx.fillText(tag, x + 14, y + 23);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 22px "Arial Black", "Noto Sans CJK SC", Arial, sans-serif';
+    ctx.fillText(`${def.kanji} ${def.name}`, x + 66, y + 25);
+    ctx.fillStyle = def.accent;
+    ctx.font = '700 12px Arial, sans-serif';
+    ctx.fillText(def.title.toUpperCase(), x + 240, y + 23);
+    ctx.fillStyle = '#aebedd';
+    ctx.font = '12.5px Arial, sans-serif';
+    ctx.fillText(def.bio, x + 14, y + 43);
+    ctx.fillStyle = '#7e90b8';
+    ctx.font = '11.5px Arial, sans-serif';
+    ctx.fillText(keysLine, x + 14, y + 59);
+    const rows = [
+      ...def.movesList,
+      { motion: 'LP+LK · close', name: 'THROW', note: 'unblockable slam' },
+      NORMAL_NOTES[0], NORMAL_NOTES[1],
+    ];
+    rows.forEach((r, i) => {
+      const ry = y + 80 + i * 18.5;
+      ctx.fillStyle = def.light;
+      ctx.font = '700 12.5px Arial, sans-serif';
+      ctx.fillText(r.motion, x + 14, ry);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '700 12.5px Arial, sans-serif';
+      ctx.fillText(r.name, x + 178, ry);
+      ctx.fillStyle = '#93a5c9';
+      ctx.font = '11px Arial, sans-serif';
+      ctx.fillText(r.note, x + 344, ry);
+    });
+  }
+
+  renderPause() {
+    const ctx = this.ctx;
+    ctx.fillStyle = 'rgba(3,5,14,0.84)';
+    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 42px "Arial Black", sans-serif';
+    ctx.fillText('PAUSED', VIEW_W / 2, 84);
+    ctx.font = '600 15px Arial, sans-serif';
+    ctx.fillStyle = '#9fb4d8';
+    ctx.fillText('P / Esc — resume · M — sound on/off', VIEW_W / 2, 112);
+    this.drawMovePanel(30, 140, 595, this.p1.def, 'P1', '#ff5d7a',
+      'A/D move · W jump · S crouch · J light punch · K light kick · U heavy punch · I heavy kick');
+    this.drawMovePanel(655, 140, 595, this.p2.def, this.vsCpu ? 'CPU' : 'P2', '#39c2ff',
+      this.vsCpu ? 'controlled by the CPU brain'
+        : '←/→ move · ↑ jump · ↓ crouch · , light punch · . light kick · / heavy punch · RShift heavy kick');
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#7e90b8';
+    ctx.font = '13px Arial, sans-serif';
+    ctx.fillText('Hold away to walk back and guard · down+away guards low · jump-ins must be guarded standing · LP+LK throws', VIEW_W / 2, 386);
   }
 
   renderTitle() {
@@ -497,7 +782,7 @@ export class Game {
     ctx.fillText('COMMAND MOTIONS · PROJECTILES · SUPERS', 640, 296);
     ctx.font = '19px Arial, sans-serif';
     ctx.fillStyle = 'rgba(255,255,255,0.85)';
-    ctx.fillText('Four fighters. Best of three rounds. Quarter-circle your way to glory.', 640, 332);
+    ctx.fillText('苍介 SOSUKE · 炎真 ENSHIN · 玄夜 GENYA · 雪代 YUKISHIRO — four original fighters. Best of three rounds.', 640, 332);
     ctx.globalAlpha = pulse;
     ctx.font = 'bold 28px "Arial Black", sans-serif';
     ctx.fillStyle = '#ffd23e';
@@ -508,13 +793,14 @@ export class Game {
     ctx.globalAlpha = 1;
     ctx.font = '16px Arial, sans-serif';
     ctx.fillStyle = 'rgba(255,255,255,0.68)';
-    ctx.fillText('P1: A/D move · W jump · S crouch · J/K light punch/kick · U/I heavy punch/kick', 640, 522);
-    ctx.fillText('P2: Arrows move · ,/. light · / heavy punch · RShift heavy kick', 640, 548);
-    ctx.fillText('Guard: hold away (down+away guards low) · Throw: light punch + light kick up close', 640, 574);
-    ctx.fillText('↓→ + punch: projectile · →↓→ + punch: rising uppercut · ↓← + kick: spin kick · full meter ↓→ + heavy punch: SUPER', 640, 600);
+    ctx.fillText('P1: A/D move · W jump · S crouch · J light punch · K light kick · U/I heavy', 640, 522);
+    ctx.fillText('P2: Arrows move · , light punch · . light kick · / heavy punch · RShift heavy kick', 640, 548);
+    ctx.fillText('Guard: hold away to walk back and guard (down+away guards low) · Throw: light punch + light kick up close', 640, 574);
+    ctx.fillText('↓→+P · →↓→+P · ↓←+K/P — the same motions, a different art for every fighter · full meter ↓→ + heavy punch: SUPER', 640, 600);
+    ctx.fillText('Full move lists on the select screen · P pauses in battle with both lists · M — music & sound', 640, 626);
     ctx.font = '13px Arial, sans-serif';
     ctx.fillStyle = 'rgba(255,255,255,0.4)';
-    ctx.fillText(BUILD, 640, 640);
+    ctx.fillText(BUILD, 640, 656);
   }
 
   renderSelect() {
@@ -523,19 +809,25 @@ export class Game {
     ctx.fillStyle = 'rgba(8,4,20,0.55)';
     ctx.fillRect(0, 0, VIEW_W, VIEW_H);
     ctx.textAlign = 'center';
-    ctx.font = 'bold 50px "Arial Black", sans-serif';
+    ctx.font = 'bold 44px "Arial Black", sans-serif';
     ctx.fillStyle = '#ffffff';
     ctx.shadowColor = '#ff2e88';
     ctx.shadowBlur = 20;
-    ctx.fillText('CHOOSE YOUR FIGHTER', 640, 100);
+    ctx.fillText('CHOOSE YOUR FIGHTER', 640, 74);
     ctx.shadowBlur = 0;
+    ctx.font = '15px Arial, sans-serif';
+    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    ctx.fillText(this.vsCpu
+      ? 'P1: A/D pick · J lock in — the CPU chooses its own fighter'
+      : 'P1: A/D pick · J lock in      P2: ←/→ pick · , lock in      Enter: quick start      Esc: back', 640, 102);
     const cardW = 250;
     const gap = 26;
     const total = cardW * 4 + gap * 3;
     const x0 = (VIEW_W - total) / 2;
     FIGHTERS.forEach((f, i) => {
       const x = x0 + i * (cardW + gap);
-      const y = 138;
+      const y = 118;
+      const cardH = 330;
       const p1Here = s.p1 === i;
       const p2Here = s.p2 === i;
       ctx.save();
@@ -545,13 +837,13 @@ export class Game {
       }
       ctx.fillStyle = 'rgba(20,12,36,0.9)';
       ctx.beginPath();
-      ctx.roundRect(x, y, cardW, 356, 16);
+      ctx.roundRect(x, y, cardW, cardH, 16);
       ctx.fill();
       ctx.restore();
       ctx.lineWidth = p1Here || p2Here ? 5 : 2;
       ctx.strokeStyle = p1Here ? '#ff4d2e' : p2Here ? '#19c8ff' : 'rgba(255,255,255,0.25)';
       ctx.beginPath();
-      ctx.roundRect(x, y, cardW, 356, 16);
+      ctx.roundRect(x, y, cardW, cardH, 16);
       ctx.stroke();
       const pg = ctx.createLinearGradient(x, y, x, y + 200);
       pg.addColorStop(0, f.light);
@@ -559,26 +851,26 @@ export class Game {
       pg.addColorStop(1, f.dark);
       ctx.fillStyle = pg;
       ctx.beginPath();
-      ctx.roundRect(x + 12, y + 12, cardW - 24, 188, 10);
+      ctx.roundRect(x + 12, y + 12, cardW - 24, 172, 10);
       ctx.fill();
       const mini = new Fighter(f, x + cardW / 2, 1);
-      mini.y = y + 190;
+      mini.y = y + 180;
       mini.state = 'idle';
-      this.renderer.drawFighter(mini, f.bulk > 1 ? 0.52 : 0.72);
+      this.renderer.drawFighter(mini, f.bulk > 1 ? 0.48 : 0.64);
       ctx.textAlign = 'center';
-      ctx.font = 'bold 32px "Arial Black", sans-serif';
+      ctx.font = 'bold 27px "Arial Black", "Noto Sans CJK SC", sans-serif';
       ctx.fillStyle = '#ffffff';
-      ctx.fillText(f.name, x + cardW / 2, y + 238);
-      ctx.font = 'italic 16px Arial, sans-serif';
+      ctx.fillText(`${f.kanji} ${f.name}`, x + cardW / 2, y + 222);
+      ctx.font = 'italic 15px Arial, sans-serif';
       ctx.fillStyle = f.accent;
-      ctx.fillText(f.title, x + cardW / 2, y + 264);
+      ctx.fillText(f.title, x + cardW / 2, y + 246);
       // Stat bars: HP / SPD / POW.
       const stats = [
         ['HP', f.maxHp / 120], ['SPD', f.speed / 5.5], ['POW', f.dmgMul / 1.3],
       ];
       stats.forEach(([label, v], j) => {
         const bx = x + 26;
-        const by = y + 282 + j * 20;
+        const by = y + 256 + j * 19;
         ctx.font = 'bold 12px Arial, sans-serif';
         ctx.textAlign = 'left';
         ctx.fillStyle = 'rgba(255,255,255,0.75)';
@@ -590,33 +882,28 @@ export class Game {
         ctx.textAlign = 'center';
       });
       if (p1Here) {
-        ctx.font = 'bold 21px "Arial Black", sans-serif';
+        ctx.font = 'bold 20px "Arial Black", sans-serif';
         ctx.fillStyle = '#ff4d2e';
-        ctx.fillText(s.p1Locked ? 'P1 ✓ LOCKED' : '◀ P1 ▶', x + cardW / 2, y + 348);
+        ctx.fillText(s.p1Locked ? 'P1 ✓ LOCKED' : '◀ P1 ▶', x + cardW / 2, y + cardH - 8);
       }
       if (p2Here && !this.vsCpu) {
-        ctx.font = 'bold 21px "Arial Black", sans-serif';
+        ctx.font = 'bold 20px "Arial Black", sans-serif';
         ctx.fillStyle = '#19c8ff';
-        ctx.fillText(s.p2Locked ? 'P2 ✓ LOCKED' : '◀ P2 ▶', x + cardW / 2, y + (p1Here ? 372 : 348));
+        ctx.fillText(s.p2Locked ? 'P2 ✓ LOCKED' : '◀ P2 ▶', x + cardW / 2, y + (p1Here ? cardH + 16 : cardH - 8));
       }
       if (p2Here && this.vsCpu) {
-        ctx.font = 'bold 21px "Arial Black", sans-serif';
+        ctx.font = 'bold 20px "Arial Black", sans-serif';
         ctx.fillStyle = '#19c8ff';
-        ctx.fillText('CPU', x + cardW / 2, y + (p1Here ? 372 : 348));
+        ctx.fillText('CPU', x + cardW / 2, y + (p1Here ? cardH + 16 : cardH - 8));
       }
     });
-    // Move list for the highlighted fighters.
+    // Full move lists for the fighters under each cursor.
     const f1 = FIGHTERS[s.p1];
     const f2 = FIGHTERS[s.p2];
-    ctx.font = '16px Arial, sans-serif';
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#ffb3a0';
-    ctx.fillText(`P1 ${f1.name}: ↓→+P ${f1.moves.proj} · →↓→+P ${f1.moves.dp} · ↓←+K ${f1.moves.spin} · SUPER ${f1.moves.super}`, 70, 560);
-    ctx.fillStyle = '#a5ecff';
-    if (!this.vsCpu) ctx.fillText(`P2 ${f2.name}: ↓→+P ${f2.moves.proj} · →↓→+P ${f2.moves.dp} · ↓←+K ${f2.moves.spin} · SUPER ${f2.moves.super}`, 70, 588);
-    ctx.textAlign = 'center';
-    ctx.font = '17px Arial, sans-serif';
-    ctx.fillStyle = 'rgba(255,255,255,0.75)';
-    ctx.fillText('P1: A/D pick · J lock in      P2: ←/→ pick · , lock in      Enter: quick start      Esc: back', 640, 636);
+    this.drawMovePanel(30, 470, 595, f1, 'P1', '#ff5d7a',
+      'A/D move · W jump · S crouch · J light punch · K light kick · U heavy punch · I heavy kick');
+    this.drawMovePanel(655, 470, 595, f2, this.vsCpu ? 'CPU' : 'P2', '#39c2ff',
+      this.vsCpu ? 'controlled by the CPU brain'
+        : '←/→ move · ↑ jump · ↓ crouch · , light punch · . light kick · / heavy punch · RShift heavy kick');
   }
 }

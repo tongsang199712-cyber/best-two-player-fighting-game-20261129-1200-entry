@@ -178,6 +178,11 @@ try {
   check('select phase', st && st.phase === 'select', JSON.stringify(st));
   check('select canvas is drawn', await canvasVaried());
   await shot(ws, '3-select.jpg');
+  // Move P1's cursor to the fourth fighter to eyeball the full roster
+  // and the move-list panels.
+  await tap(ws, 'KeyD', 'd'); await tap(ws, 'KeyD', 'd'); await tap(ws, 'KeyD', 'd');
+  await sleep(350);
+  await shot(ws, '5-select-yuki.jpg');
 
   // 3. Real play: Enter -> select -> lock both -> fight.
   await nav('index.html');
@@ -185,9 +190,9 @@ try {
   await sleep(400);
   st = await gameState();
   check('Enter opens select', st && st.phase === 'select', JSON.stringify(st));
-  await tap(ws, 'KeyJ', 'j'); // P1 locks Ember (light punch)
+  await tap(ws, 'KeyJ', 'j'); // P1 locks Sosuke (light punch)
   await sleep(200);
-  await tap(ws, 'Numpad1', '1'); // P2 locks Volt
+  await tap(ws, 'Numpad1', '1'); // P2 locks Enshin
   await sleep(2600); // intro runs ~100 frames
   st = await gameState();
   check('fight phase starts', st && st.phase === 'fight', JSON.stringify(st));
@@ -198,6 +203,29 @@ try {
   await hold(ws, 'KeyD', 'd', 900);
   const xAfter = (await gameState()).p1x;
   check('P1 walks right (WASD)', xAfter > xBefore + 50, `${xBefore} -> ${xAfter}`);
+
+  // 4b. BUILD 3 backward fix: holding away must WALK backward (BUILD 2
+  // froze the fighter in a guard stance). Both players, full course.
+  {
+    await evalJs(ws, `(() => { const g = window.__game; g.p1.x = 500; g.p2.x = 760; return true; })()`);
+    const bx1 = (await gameState()).p1x;
+    await key(ws, 'keyDown', 'KeyA', 'a');
+    await sleep(300);
+    const p1StateMid = await evalJs(ws, `window.__game.p1.state`);
+    await sleep(450);
+    await key(ws, 'keyUp', 'KeyA', 'a');
+    const bx2 = (await gameState()).p1x;
+    check('P1 walks backward while holding away (no freeze)', bx2 < bx1 - 70 && p1StateMid === 'walk', `${bx1} -> ${bx2}, state=${p1StateMid}`);
+    const bx3 = (await gameState()).p2x;
+    await key(ws, 'keyDown', 'ArrowRight', 'ArrowRight');
+    await sleep(300);
+    const p2StateMid = await evalJs(ws, `window.__game.p2.state`);
+    await sleep(450);
+    await key(ws, 'keyUp', 'ArrowRight', 'ArrowRight');
+    const bx4 = (await gameState()).p2x;
+    check('P2 walks backward while holding away (no freeze)', bx4 > bx3 + 70 && p2StateMid === 'walk', `${bx3} -> ${bx4}, state=${p2StateMid}`);
+    await shot(ws, '7-backward.jpg');
+  }
 
   // 5. Combat: close in and punch until P2 loses health.
   let hpBefore = (await gameState()).p2hp;
@@ -213,13 +241,16 @@ try {
   check('punch lands and damages P2', hpAfter < hpBefore, `${hpBefore} -> ${hpAfter}`);
   await shot(ws, '1-fight.jpg');
 
-  // 6. Guard: P2 holds away from P1 (the arcade guard), P1 punches with
-  // light punch (zero chip) — P2 must not lose health.
+  // 6. Guard: P2 holds away from P1 (walking back AND guarding, the
+  // BUILD 3 model), P1 keeps stepping in and punching with light punch
+  // (zero chip) — P2 must not lose health.
+  await evalJs(ws, `(() => { const g = window.__game; g.p2.x = Math.min(1180, g.p1.x + 128); g.p2.state = 'idle'; g.p2.attack = null; return true; })()`);
   const blockBefore = (await gameState()).p2hp;
   await key(ws, 'keyDown', 'ArrowRight', 'ArrowRight');
   for (let i = 0; i < 3; i++) {
+    await hold(ws, 'KeyD', 'd', 150);
     await tap(ws, 'KeyJ', 'j', 60);
-    await sleep(500);
+    await sleep(400);
   }
   await key(ws, 'keyUp', 'ArrowRight', 'ArrowRight');
   const blockAfter = (await gameState()).p2hp;
@@ -319,6 +350,68 @@ try {
   }
   check('landed blows trigger hitstop freeze frames', froze);
 
+  // --- BUILD 3: cyclone travel, the full roster's arts, pause, BGM ---
+  // 6g. Cyclone kick (QCB + light kick): the whole body must leave the
+  // ground and TRAVEL — measure start/end x and the airborne dip.
+  await waitIdle('p1');
+  await waitIdle('p2');
+  await evalJs(ws, `(() => { const g = window.__game; g.p1.x = 320; g.p2.x = 1100; g.p1.state = 'idle'; g.p2.state = 'idle'; return true; })()`);
+  await sleep(120);
+  const spinX0 = (await gameState()).p1x;
+  await key(ws, 'keyDown', 'KeyS', 's'); await sleep(95);
+  await key(ws, 'keyDown', 'KeyA', 'a'); await sleep(95);
+  await key(ws, 'keyUp', 'KeyS', 's'); await sleep(55);
+  await tap(ws, 'KeyK', 'k', 55);
+  await key(ws, 'keyUp', 'KeyA', 'a');
+  const spinSeen = await poll(`window.__game.p1.attack && window.__game.p1.attack.kind === 'spin'`, 1500);
+  check('QCB + kick performs the cyclone kick', !!spinSeen);
+  let spinMinY = 622;
+  let spinMaxX = spinX0;
+  for (let i = 0; i < 60; i++) {
+    const s = await evalJs(ws, `(() => { const p = window.__game.p1; return { x: Math.round(p.x), y: Math.round(p.y), atk: p.attack ? p.attack.kind : null }; })()`);
+    if (s.atk !== 'spin' && i > 4) break;
+    if (s.y < spinMinY) spinMinY = s.y;
+    if (s.x > spinMaxX) spinMaxX = s.x;
+    await sleep(40);
+  }
+  check('cyclone kick travels with the whole body (>=200px)', spinMaxX - spinX0 >= 200, `${spinX0} -> ${spinMaxX} (${spinMaxX - spinX0}px)`);
+  check('cyclone kick leaves the ground while travelling', spinMinY <= 622 - 30, `minY=${spinMinY}`);
+
+  // 6h. Every fighter's own arts through the move slots, driven
+  // through the real trySpecials path; supers must fire the freeze.
+  const ROSTER = {
+    sosuke: { qcfP: 'fireball', dpP: 'dragon', qcbK: 'spin', superKind: 'super' },
+    enshin: { qcfP: 'chainF1', dpP: 'flamedp', qcbK: 'flykick', superKind: 'pillarCast' },
+    genya: { qcfP: 'groundflame', dpP: 'clawrise', qcbP: 'chainC1', qcfK: 'dashgrab', superKind: 'superrave' },
+    yukishiro: { qcfP: 'iaidash', dpP: 'swallow', qcbK: 'phantom', qcbP: 'snow', superKind: 'supercut' },
+  };
+  for (const [fid, slots] of Object.entries(ROSTER)) {
+    await evalJs(ws, `(() => { const g = window.__game; g.startMatch('${fid}', 'sosuke', false); g.phase = 'fight'; g.phaseT = 0; g.banner = null; return true; })()`);
+    await sleep(150);
+    for (const [slot, kind] of Object.entries(slots)) {
+      const got = await evalJs(ws, `(() => { const g = window.__game; const p = g.p1; p.attack = null; p.state = 'idle'; p.meter = 100; p.x = 400; const ctl = { left: false, right: false, up: false, down: false, jumpPressed: false, lpPressed: false, lkPressed: false, hpPressed: false, hkPressed: false, history: [], frame: g.time, special: '${slot}' }; const ok = p.trySpecials(ctl, g.fx); return { ok, kind: p.attack ? p.attack.kind : null, freeze: g.freezeT }; })()`);
+      check(`${fid} slot ${slot} -> ${kind}`, got && got.ok && got.kind === kind, JSON.stringify(got));
+      if (slot === 'superKind') {
+        check(`${fid} super triggers the freeze演出`, got && got.freeze > 0, `freezeT=${got?.freeze}`);
+      }
+    }
+  }
+
+  // 6i. Pause: P freezes the fight and shows both move lists.
+  await evalJs(ws, `(() => { const g = window.__game; g.startMatch('sosuke', 'enshin', false); g.phase = 'fight'; g.phaseT = 0; g.banner = null; return true; })()`);
+  await sleep(200);
+  await tap(ws, 'KeyP', 'p', 60);
+  const pausedOn = await poll(`window.__game.paused === true`, 1200);
+  check('P pauses the fight', !!pausedOn);
+  await shot(ws, '6-pause.jpg');
+  await tap(ws, 'KeyP', 'p', 60);
+  const pausedOff = await poll(`window.__game.paused === false`, 1200);
+  check('P resumes the fight', !!pausedOff);
+
+  // 6j. BGM: the battle loop is running during a fight.
+  const bgm = await poll(`window.__game.sound.bgmTrack === 'battle'`, 1500);
+  check('battle BGM loop is playing in fight', !!bgm, `bgmTrack=${await evalJs(ws, `window.__game.sound.bgmTrack`)}`);
+
   // 7. KO + round flow: drop P2 to 6 HP through the test hook, land one real punch.
   await evalJs(ws, `window.__game.p2.hp = 6; window.__game.p2.ghostHp = 6;`);
   for (let i = 0; i < 10; i++) {
@@ -337,7 +430,7 @@ try {
   await sleep(9000);
   st = await gameState();
   check('round 2 starts after KO', st && st.phase === 'fight' && st.round === 2, JSON.stringify(st));
-  check('round 2 restores health', st && st.p1hp === 100 && st.p2hp === 90, `p1=${st?.p1hp} p2=${st?.p2hp}`);
+  check('round 2 restores health', st && st.p1hp === 100 && st.p2hp === 95, `p1=${st?.p1hp} p2=${st?.p2hp}`);
 
   // 9. Console errors collected during the run.
   const errs = ws.events.filter((e) =>
