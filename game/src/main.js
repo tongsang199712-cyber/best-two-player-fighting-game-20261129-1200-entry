@@ -1,0 +1,132 @@
+// Neon Clash — bootstrap: fixed-timestep loop, canvas scaling, screenshot
+// staging (?shot=title|select|fight|ko) and a test hook for self-tests.
+
+import { VIEW_H, VIEW_W } from './config.js';
+import { SoundBank } from './audio.js';
+import { Input } from './input.js';
+import { Game } from './game.js';
+import { Fighter } from './fighter.js';
+import { fighterById } from './config.js';
+
+const canvas = document.getElementById('game');
+const statusEl = document.getElementById('status');
+canvas.width = VIEW_W;
+canvas.height = VIEW_H;
+
+const sound = new SoundBank();
+const input = new Input();
+const game = new Game(canvas, sound, input);
+
+// Exposed for automated self-tests (never used by the game itself).
+window.__game = game;
+
+function fitCanvas() {
+  const scale = Math.min(window.innerWidth / VIEW_W, window.innerHeight / VIEW_H);
+  canvas.style.width = `${Math.floor(VIEW_W * scale)}px`;
+  canvas.style.height = `${Math.floor(VIEW_H * scale)}px`;
+}
+window.addEventListener('resize', fitCanvas);
+fitCanvas();
+
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'KeyM') sound.toggleMute();
+  if (['Enter', 'Space', 'KeyF', 'KeyC'].includes(e.code)) sound.unlock();
+});
+canvas.addEventListener('pointerdown', () => sound.unlock());
+
+// Deterministic staging for screenshots: ?shot=title|select|fight|clash|ko
+function stageShot(shot) {
+  if (shot === 'title' || !shot) {
+    game.phase = 'title';
+    return;
+  }
+  if (shot === 'select') {
+    game.phase = 'select';
+    game.sel = { p1: 0, p2: 1, p1Locked: false, p2Locked: false };
+    return;
+  }
+  game.startMatch('ember', 'volt', false);
+  game.phase = 'fight';
+  game.phaseT = 0;
+  game.banner = null;
+  game.p1.x = 580;
+  game.p2.x = 700;
+  game.p1.facing = 1;
+  game.p2.facing = -1;
+  if (shot === 'fight') {
+    game.p1.hp = 78;
+    game.p2.hp = 64;
+    game.p1.ghostHp = 78;
+    game.p2.ghostHp = 64;
+    game.p1.meter = 62;
+    game.p2.meter = 88;
+    game.timer = 43;
+    game.p1.startAttack('kick', false);
+    game.p1.attack.frame = 11;
+    game.spawnSparks(700, 540, '#ffb347', 12);
+  } else if (shot === 'clash') {
+    game.p1.hp = 100;
+    game.p2.hp = 90;
+    game.p1.ghostHp = 100;
+    game.p2.ghostHp = 90;
+    game.p1.meter = 100;
+    game.p2.meter = 100;
+    game.timer = 31;
+    // Keep trading blows so the frame is always mid-attack.
+    game.clashLoop = true;
+    game.p1.startAttack('punch', false);
+    game.p1.attack.frame = 7;
+    game.p2.startAttack('kick', false);
+    game.p2.attack.frame = 11;
+    game.spawnSparks(640, 530, '#ffffff', 16);
+  } else if (shot === 'ko') {
+    game.p2.hp = 0;
+    game.p2.ghostHp = 0;
+    game.p2.ko = true;
+    game.p2.state = 'ko';
+    game.p2.stateT = 5;
+    game.p1.hp = 41;
+    game.p1.ghostHp = 41;
+    game.p1.state = 'win';
+    game.p1.roundsWon = 1;
+    game.p2.roundsWon = 0;
+    game.timer = 22;
+    game.setBanner('K.O.!', 'EMBER takes the round', '#ff3b30', 100000);
+    game.spawnSparks(720, 560, '#ff4d2e', 24);
+    game.fx.ring(720, 560, '#ffd23e');
+  }
+}
+
+const params = new URLSearchParams(location.search);
+const shot = params.get('shot');
+if (shot) {
+  // Stage after the first frames so fonts and layout settle.
+  setTimeout(() => stageShot(shot), 60);
+}
+
+// Fixed 60fps timestep with an accumulator.
+let last = performance.now();
+let acc = 0;
+const STEP = 1000 / 60;
+function frame(now) {
+  acc += Math.min(100, now - last);
+  last = now;
+  let guard = 0;
+  while (acc >= STEP && guard < 5) {
+    game.update();
+    input.endFrame();
+    acc -= STEP;
+    guard++;
+  }
+  if (guard === 5) acc = 0;
+  game.render();
+  if (game.phase === 'fight' || game.phase === 'matchEnd') {
+    const p1 = game.p1;
+    const p2 = game.p2;
+    statusEl.textContent = p1 && p2
+      ? `${p1.name} ${p1.hp} health, ${p2.name} ${p2.hp} health, round ${game.round}, ${Math.ceil(game.timer)} seconds left`
+      : '';
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
