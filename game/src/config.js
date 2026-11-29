@@ -1,4 +1,4 @@
-// Neon Clash DX — BUILD 7 configuration: arena, fighters, frame data.
+// Neon Clash DX — BUILD 8 configuration: arena, fighters, frame data.
 //
 // Four original fighters, each an homage to a classic arcade archetype
 // with its own identity, move set and super — no names, art or assets
@@ -27,7 +27,7 @@ export const ARENA_RIGHT = VIEW_W - 60;
 export const ROUND_TIME = 60;
 export const ROUNDS_TO_WIN = 2;
 export const GRAVITY = 0.8;
-export const BUILD = 'BUILD 7 · NEON CLASH DX';
+export const BUILD = 'BUILD 8 · NEON CLASH DX';
 
 // Move slots resolve through each fighter's `slots`: the same motions
 // (quarter-circle forward + punch, dragon-punch motion + punch,

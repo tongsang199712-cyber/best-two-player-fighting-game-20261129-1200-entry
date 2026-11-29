@@ -198,6 +198,42 @@ try {
   check('fight phase starts', st && st.phase === 'fight', JSON.stringify(st));
   check('timer counts down from 60', st && st.timer <= 60 && st.timer >= 55, `timer=${st?.timer}`);
 
+  // 3b. BUILD 8 HUD geometry: both fighters at the same hp/ghost
+  // FRACTIONS of their maxHp, so the bars' bright pixels (fill + ghost
+  // trail) must mirror about the screen centre (640). Regression guard
+  // for the flipped-bar anchor bug: healthBar used to do
+  // translate(x)+scale(-1,1) for P2, drawing the bar leftward from 710
+  // across the middle of the screen (290-710) while P2's real slot
+  // (710-1130) sat empty — the asymmetry the user caught from a
+  // screenshot after seven builds of numeric-only tests.
+  {
+    await evalJs(ws, `(() => { const g = window.__game; g.p1.hp = g.p1.maxHp * 0.6; g.p1.ghostHp = g.p1.maxHp * 0.85; g.p2.hp = g.p2.maxHp * 0.6; g.p2.ghostHp = g.p2.maxHp * 0.85; return true; })()`);
+    await sleep(150);
+    const geo = await evalJs(ws, `(() => {
+      const x2 = document.getElementById('game').getContext('2d');
+      const d = x2.getImageData(0, 20, 1280, 26).data;
+      const bright = new Set();
+      for (let row = 0; row < 26; row++) {
+        for (let px = 100; px < 1180; px++) {
+          const i = (row * 1280 + px) * 4;
+          if (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2] > 100) bright.add(px);
+        }
+      }
+      const span = (a, b) => { const v = [...bright].filter((n) => n >= a && n <= b); return v.length ? [Math.min(...v), Math.max(...v)] : null; };
+      const gap = [...bright].filter((n) => (n >= 578 && n < 600) || (n > 680 && n <= 704)).length;
+      return { left: span(146, 574), right: span(706, 1134), gap };
+    })()`);
+    check('B8 HUD: both bars render bright fill at equal hp/ghost fractions', !!(geo && geo.left && geo.right), JSON.stringify(geo));
+    check('B8 HUD: P2 bar sits in its own slot (reaches the right edge, starts left of 800)',
+      !!(geo && geo.right && geo.right[1] >= 1100 && geo.right[0] <= 800), JSON.stringify(geo && geo.right));
+    check('B8 HUD: bars mirror about screen centre, zero bright pixels in the gap',
+      !!(geo && geo.left && geo.right && geo.gap === 0
+        && Math.abs(geo.left[0] - (1279 - geo.right[1])) <= 3
+        && Math.abs(geo.left[1] - (1279 - geo.right[0])) <= 3),
+      JSON.stringify(geo));
+    await evalJs(ws, `(() => { const g = window.__game; g.p1.hp = g.p1.maxHp; g.p1.ghostHp = g.p1.maxHp; g.p2.hp = g.p2.maxHp; g.p2.ghostHp = g.p2.maxHp; return true; })()`);
+  }
+
   // 4. Movement: P1 walks right toward P2.
   const xBefore = (await gameState()).p1x;
   await hold(ws, 'KeyD', 'd', 900);
@@ -1233,6 +1269,11 @@ try {
   st = await gameState();
   check('fight staging renders the projectile scene', st && st.phase === 'fight', JSON.stringify(st));
   check('fight canvas is drawn', await canvasVaried());
+  // BUILD 8: pin a both-damaged state with visible ghost trails on BOTH
+  // bars right before the cover capture (ghost decays in ~1s, so the
+  // staged values alone never survive to the shutter).
+  await evalJs(ws, `(() => { const g = window.__game; g.p1.hp = 72; g.p1.ghostHp = 93; g.p2.hp = 57; g.p2.ghostHp = 84; return true; })()`);
+  await sleep(120);
   await shot(ws, '1-fight.jpg');
 
   console.log(JSON.stringify(results, null, 1));

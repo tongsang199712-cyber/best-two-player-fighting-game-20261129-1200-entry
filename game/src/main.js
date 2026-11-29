@@ -74,8 +74,8 @@ function stageShot(shot) {
   if (shot === 'fight') {
     game.p1.hp = 78;
     game.p2.hp = 64;
-    game.p1.ghostHp = 78;
-    game.p2.ghostHp = 64;
+    game.p1.ghostHp = 94;
+    game.p2.ghostHp = 86;
     game.p1.meter = 62;
     game.p2.meter = 88;
     game.timer = 43;

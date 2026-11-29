@@ -923,8 +923,11 @@ export class Renderer {
   healthBar(x, y, w, hp, maxHp, ghost, flip, color) {
     const ctx = this.ctx;
     ctx.save();
-    ctx.translate(x, y);
-    if (flip) ctx.scale(-1, 1);
+    // BUILD 8: a flipped bar anchors on its RIGHT edge (x + w) so the
+    // mirror lands inside the caller's slot and drains toward centre;
+    // anchoring at x used to draw P2's bar leftward over mid-screen.
+    if (flip) { ctx.translate(x + w, y); ctx.scale(-1, 1); }
+    else ctx.translate(x, y);
     ctx.fillStyle = 'rgba(0,0,0,0.55)';
     roundRect(ctx, -4, -4, w + 8, 30, 6);
     ctx.fill();
