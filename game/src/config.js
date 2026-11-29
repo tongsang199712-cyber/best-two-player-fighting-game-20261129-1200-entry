@@ -1,11 +1,14 @@
-// Neon Clash DX — BUILD 5 configuration: arena, fighters, frame data.
+// Neon Clash DX — BUILD 6 configuration: arena, fighters, frame data.
 //
 // Four original fighters, each an homage to a classic arcade archetype
 // with its own identity, move set and super — no names, art or assets
 // from any existing game:
 //   SOSUKE    — the all-round karateka: wave, rising fist, cyclone kick.
-//   ENSHIN    — the flame prodigy: a ground-racing dark flame wave,
-//               three-stage rekka chains, diving kick.
+//   ENSHIN    — the flame prodigy: a three-stage rushing flame chain
+//               (the '02 layout: the chain lives on quarter-circle
+//               forward), a ground-racing dark flame wave on
+//               quarter-circle back, and a diving kick that lands in
+//               a burst of flame.
 //   GENYA     — the violet claw: ground flame, claw rekka, dash grab.
 //   YUKISHIRO — the frail iaido swordsman: the roster's only weapon, the
 //               longest reach, dash slashes and afterimage advances.
@@ -24,7 +27,7 @@ export const ARENA_RIGHT = VIEW_W - 60;
 export const ROUND_TIME = 60;
 export const ROUNDS_TO_WIN = 2;
 export const GRAVITY = 0.8;
-export const BUILD = 'BUILD 5 · NEON CLASH DX';
+export const BUILD = 'BUILD 6 · NEON CLASH DX';
 
 // Move slots resolve through each fighter's `slots`: the same motions
 // (quarter-circle forward + punch, dragon-punch motion + punch,
@@ -69,13 +72,13 @@ export const FIGHTERS = [
     bulk: 0.95, speed: 4.9, backMul: 0.72, jump: 15.0,
     punchRange: 100, kickRange: 138, dmgMul: 0.95, maxHp: 95,
     projSpeedL: 6.0, projSpeedH: 9.8, projDmg: 9, dpDmg: 13,
-    slots: { qcfP: 'flamewave', dpP: 'flamedp', qcbK: 'flykick', qcbP: 'chainF1', qcfK: null, superKind: 'pillarCast' },
-    moves: { qcfP: 'WILD DARK WAVE', qcbP: 'WILD FLAME CHAIN', dpP: 'DEMON FLAME RISE', qcbK: 'CRIMSON LOTUS KICK', superKind: 'SERPENT FLAME PILLAR' },
+    slots: { qcfP: 'chainF1', dpP: 'flamedp', qcbK: 'flykick', qcbP: 'flamewave', qcfK: null, superKind: 'pillarCast' },
+    moves: { qcfP: 'WILD FLAME CHAIN', qcbP: 'WILD DARK WAVE', dpP: 'DEMON FLAME RISE', qcbK: 'CRIMSON LOTUS KICK', superKind: 'SERPENT FLAME PILLAR' },
     movesList: [
-      { motion: '↓→ + P', name: 'WILD DARK WAVE', note: 'a flame that races along the ground — light slow, heavy fast' },
-      { motion: '↓← + P, then P, P', name: 'WILD FLAME CHAIN', note: 'three-stage rekka — press P to chase' },
+      { motion: '↓→ + P, then P, P', name: 'WILD FLAME CHAIN', note: 'three-stage rekka — a rushing flame fist wreathed in fire, press P to chase' },
+      { motion: '↓← + P', name: 'WILD DARK WAVE', note: 'a flame that races along the ground — light slow, heavy fast' },
       { motion: '→↓→ + P', name: 'DEMON FLAME RISE', note: 'flaming uppercut, huge damage' },
-      { motion: '↓← + K', name: 'CRIMSON LOTUS KICK', note: 'diving overhead kick, crosses up' },
+      { motion: '↓← + K', name: 'CRIMSON LOTUS KICK', note: 'diving overhead kick — faster, heavier, and it lands in a burst of flame' },
       { motion: '↓→ + HP · full meter', name: 'SERPENT FLAME PILLAR', note: 'a chain of flame pillars erupts across the stage, one after another' },
     ],
     taunt: 'Burning up — coming through!',
@@ -117,7 +120,7 @@ export const FIGHTERS = [
     pants: '#274a73', belt: '#f4f1e8',
     weapon: 'sword',
     bulk: 0.92, speed: 4.85, backMul: 0.72, jump: 14.0,
-    punchRange: 118, kickRange: 150, swordRange: 132, dmgMul: 0.95, maxHp: 93,
+    punchRange: 118, kickRange: 150, swordRange: 132, dmgMul: 0.85, maxHp: 93,
     dpDmg: 12, fastNormals: 1,
     slots: { qcfP: 'iaidash', dpP: 'swallow', qcbK: 'phantom', qcbP: 'snow', qcfK: null, superKind: 'supercut' },
     moves: { qcfP: 'IAI: CRESCENT MOON', dpP: 'SWALLOW RETURN', qcbK: 'PHANTOM ADVANCE', qcbP: 'FINE SNOW SLASHES', superKind: 'SWALLOW REQUIEM' },
@@ -172,16 +175,24 @@ export const ATTACKS = {
   dragon:   { startup: 5,  active: 12, recovery: 14, dmg: 0, hitstun: 22, blockstun: 12, kb: 6, launch: -12.5, level: 'mid', hard: true, hitstop: 7, chip: 2, invuln: 7, landLag: 10, riseVy: -14.2, riseVx: 2.3, weapon: 'fist' },
   spin:     { startup: 8,  active: 60, recovery: 26, dmg: 0, hitstun: 13, blockstun: 9, kb: 5, launch: 0, level: 'mid', hard: false, hitstop: 5, chip: 1, weapon: 'fist' },
   super:    { startup: 16, active: 1, recovery: 56, dmg: 6, hitstun: 20, blockstun: 12, kb: 8, launch: -5, level: 'mid', hard: true, hitstop: 9, chip: 2, weapon: 'fist' },
-  // Enshin — dark flame wave / flame rekka / flame rise / diving kick / pillar cast.
-  // BUILD 5: QCF+P is the signature ground flame wave (a harrow of fire
-  // crawling along the floor, light slow / heavy fast); the rekka moved
-  // to QCB+P with its BUILD 4 input feel untouched.
+  // Enshin — flame rekka / dark flame wave / flame rise / diving kick / pillar cast.
+  // BUILD 6 (the '02 layout the user asked for): the three-stage
+  // flame chain is back on QCF+P where it belongs, with a bigger
+  // rushing step and a flame-eruption hitbox — at mid range it is
+  // SEEN and it CONNECTS, it is not a fist swung at empty air. The
+  // dark flame wave moved to QCB+P (BUILD 5's flamewave, untouched
+  // input feel, light slow / heavy fast).
   flamewave: { startup: 13, active: 1, recovery: 25, dmg: 0, hitstun: 14, blockstun: 9, kb: 5, launch: 0, level: 'mid', hard: false, hitstop: 4, chip: 1, weapon: 'flame' },
-  chainF1: { startup: 7, active: 3, recovery: 17, dmg: 7, hitstun: 13, blockstun: 8, kb: 3, launch: 0, level: 'mid', hard: false, hitstop: 4, chip: 0, step: 5.5, weapon: 'flame' },
+  chainF1: { startup: 7, active: 3, recovery: 17, dmg: 7, hitstun: 13, blockstun: 8, kb: 3, launch: 0, level: 'mid', hard: false, hitstop: 4, chip: 0, step: 9.5, weapon: 'flame' },
   chainF2: { startup: 6, active: 3, recovery: 17, dmg: 7, hitstun: 13, blockstun: 8, kb: 3, launch: 0, level: 'mid', hard: false, hitstop: 4, chip: 0, step: 5.0, weapon: 'flame' },
   chainF3: { startup: 8, active: 4, recovery: 21, dmg: 9, hitstun: 18, blockstun: 10, kb: 6, launch: -7, level: 'mid', hard: true, hitstop: 6, chip: 1, step: 4.0, weapon: 'flame' },
   flamedp: { startup: 5, active: 12, recovery: 15, dmg: 0, hitstun: 22, blockstun: 12, kb: 6, launch: -12, level: 'mid', hard: true, hitstop: 7, chip: 2, invuln: 7, landLag: 10, riseVy: -13.6, riseVx: 2.0, weapon: 'flame' },
-  flykick: { startup: 9, active: 34, recovery: 20, dmg: 11, hitstun: 18, blockstun: 10, kb: 7, launch: -5, level: 'high', hard: false, hitstop: 7, chip: 1, weapon: 'flame' },
+  // BUILD 6 buff (was startup 9 / dmg 11 / blockstun 10 / landing
+  // recovery 20 — all risk, no reward): it leaves the ground 2f
+  // sooner, hits for 15, holds the guard 4f longer, lands in 12f,
+  // bounces off a guard instead of dying at the foe's feet, and its
+  // landing bursts into a fan of flame (see spawnFlameSplash).
+  flykick: { startup: 7, active: 34, recovery: 12, dmg: 15, hitstun: 18, blockstun: 14, kb: 7, launch: -5, level: 'high', hard: false, hitstop: 7, chip: 1, weapon: 'flame' },
   pillarCast: { startup: 18, active: 1, recovery: 40, dmg: 0, hitstun: 14, blockstun: 9, kb: 5, launch: 0, level: 'mid', hard: false, hitstop: 5, chip: 1, weapon: 'flame' },
   // Genya — ground flame / claw rekka / rising claw / dash grab / rave.
   groundflame: { startup: 12, active: 1, recovery: 24, dmg: 0, hitstun: 14, blockstun: 9, kb: 5, launch: 0, level: 'mid', hard: false, hitstop: 4, chip: 1, weapon: 'claw' },
@@ -195,7 +206,10 @@ export const ATTACKS = {
   iaidash: { startup: 6, active: 5, recovery: 14, dmg: 11, hitstun: 15, blockstun: 9, kb: 6, launch: 0, level: 'mid', hard: false, hitstop: 6, chip: 1, weapon: 'sword' },
   swallow: { startup: 5, active: 12, recovery: 15, dmg: 0, hitstun: 20, blockstun: 11, kb: 6, launch: -12, level: 'mid', hard: true, hitstop: 7, chip: 2, invuln: 10, landLag: 10, riseVy: -12.8, riseVx: 3.6, weapon: 'sword' },
   phantom: { startup: 8, active: 5, recovery: 13, dmg: 10, hitstun: 14, blockstun: 8, kb: 5, launch: 0, level: 'mid', hard: false, hitstop: 6, chip: 1, weapon: 'sword' },
-  snow:    { startup: 9, active: 30, recovery: 18, dmg: 4, hitstun: 10, blockstun: 6, kb: 2, launch: 0, level: 'mid', hard: false, hitstop: 4, chip: 0, weapon: 'sword' },
+  // BUILD 6 balance trim: snow 4 -> 3 per cut. Enshin's BUILD 6 buffs
+  // lowered the roster's counter ceiling (Genya farms him less), so
+  // Yukishiro pays damage — never range — to stay under it.
+  snow:    { startup: 9, active: 30, recovery: 18, dmg: 3, hitstun: 10, blockstun: 6, kb: 2, launch: 0, level: 'mid', hard: false, hitstop: 4, chip: 0, weapon: 'sword' },
   supercut: { startup: 6, active: 30, recovery: 20, dmg: 0, hitstun: 0, blockstun: 0, kb: 0, launch: 0, level: 'throw', hard: true, hitstop: 5, chip: 0, weapon: 'sword' },
   throw:   { startup: 3, active: 2, recovery: 16, dmg: 11, hitstun: 24, blockstun: 0, kb: 11, launch: -5, level: 'throw', hard: true, hitstop: 6, chip: 0 },
 };

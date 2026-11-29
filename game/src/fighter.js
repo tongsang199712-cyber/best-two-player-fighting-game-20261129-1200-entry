@@ -147,8 +147,11 @@ export class Fighter {
   // BUILD 5: the phantom ghosts through shots flying at body height,
   // but fire crawling along the FLOOR is ground itself — there is no
   // slipping through a ground flame wave (Enshin's or Genya's).
+  // BUILD 6: the Crimson Lotus landing splash is floor fire too — the
+  // phantom cannot slip it either (it was the one approach tool that
+  // ignored Enshin's new landing coverage entirely).
   phasing(kind) {
-    if (kind === 'groundflame' || kind === 'flamewave') return false;
+    if (kind === 'groundflame' || kind === 'flamewave' || kind === 'splash') return false;
     return this.attack && this.attack.kind === 'phantom' &&
       this.attack.frame < ATTACKS.phantom.startup + ATTACKS.phantom.active + 8;
   }
@@ -231,11 +234,20 @@ export class Fighter {
     if (DRAGON_LIKE.includes(k)) {
       reach = k === 'swallow' ? 122 : 96; yTop = this.y - 218; h = 190;
     } else if (k === 'flykick') {
-      reach = 126; yTop = this.y - 122; h = 86;
+      // BUILD 6: a taller, longer box — the diving flame kick hunts
+      // jump-ins now, not just grounded foes.
+      reach = 136; yTop = this.y - 148; h = 106;
     } else if (k === 'iaidash' || k === 'phantom') {
       reach = 142; yTop = this.y - 172; h = 112;
     } else if (k === 'snow') {
       reach = 134; yTop = this.y - 166; h = 104;
+    } else if (k.startsWith('chainF')) {
+      // BUILD 6: Enshin's chain is a FLAME ERUPTION in front of the
+      // rushing fist, not a bare punch box — wide and tall, matching
+      // the fan of fire the renderer draws (what you see is what
+      // hits). Stage 3's burst is the widest.
+      reach = this.def.punchRange + (k.endsWith('3') ? 48 : 36);
+      yTop = this.y - 200; h = 112;
     } else if (k.startsWith('chain')) {
       reach = this.def.punchRange + (k.endsWith('3') ? 22 : 14);
       yTop = this.y - 162; h = 54;
@@ -747,7 +759,10 @@ export class Fighter {
   }
 
   // Enshin's diving kick: crouch, leap, then a long diagonal flight —
-  // an overhead that crosses most of the screen.
+  // an overhead that crosses most of the screen. BUILD 6: the flying
+  // foot drags a trail of flame, a guard BOUNCES him back out of
+  // punish range instead of dropping him at the foe's feet, and the
+  // landing bursts into a fan of flame (a real hitbox — the splash).
   updateFlykick(atk, a, fx) {
     if (atk.phase === 'start' && atk.frame >= a.startup) {
       atk.phase = 'fly';
@@ -757,6 +772,10 @@ export class Fighter {
       fx.dust(this.x, this.y, 6);
     }
     if (atk.phase === 'fly') {
+      if (atk.frame % 2 === 0) {
+        fx.sparks(this.x - this.facing * 18, this.y - 66, '#ff7a1a', 2);
+        fx.sparks(this.x - this.facing * 30, this.y - 44, '#ffc46b', 1);
+      }
       const wasAir = !this.onGround;
       this.applyPhysics(0.5);
       if (atk.hasHit) atk.phase = 'fall';
@@ -770,6 +789,8 @@ export class Fighter {
       return;
     }
     if (atk.phase === 'land') {
+      // The landing splash: a fan of flame where the kick comes down.
+      if (!atk.splashSpawned) { atk.splashSpawned = true; fx.spawnFlameSplash(this); }
       this.applyPhysics();
       atk.landT = (atk.landT || 0) + 1;
       if (atk.landT >= a.recovery) {
@@ -984,6 +1005,13 @@ export function resolveHits(a, b, fx) {
     // version never gave (it just kept spinning through the guard).
     if (kind === 'spin' && result === 'block' && atk.attack.phase === 'travel') {
       atk.attack.phase = 'fall';
+    }
+    // BUILD 6: a BLOCKED crimson lotus BOUNCES off the guard — the
+    // flame kick rebounds away from the foe as it falls, so the
+    // defender must walk in to punish instead of collecting a free
+    // heavy at point blank (the BUILD 4/5 kick died at his feet).
+    if (kind === 'flykick' && result === 'block' && atk.attack.phase === 'fly') {
+      atk.vx = -atk.facing * 5.5;
     }
     atk.attack.hasHit = true;
     atk.attack.hitCount++;

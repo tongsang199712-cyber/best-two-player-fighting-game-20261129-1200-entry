@@ -1,8 +1,12 @@
-// Neon Clash DX — BUILD 3 game flow: title, character select, rounds,
-// KO, rematch. Owns the two fighters, the projectiles (waves, ground
-// flames, flame pillars), the timer, hitstop, particles, afterimage
-// trails, the super-art freeze, pause with both move lists,
-// announcements and the CPU opponent used in 1P mode.
+// Neon Clash DX — game flow: title, character select, rounds, KO,
+// and (BUILD 6) a real match-end results screen — winner, score and
+// time big on a panel with clickable / keyboard-selectable REMATCH,
+// CHARACTER SELECT and TITLE buttons — plus the same exits on the
+// pause menu, so a finished match never needs a page reload. Owns the
+// two fighters, the projectiles (waves, ground flames, flame
+// pillars), the timer, hitstop, particles, afterimage trails, the
+// super-art freeze, pause with both move lists, announcements and
+// the CPU opponent used in 1P mode.
 
 import { ATTACKS, BUILD, CHAINS, FIGHTERS, GROUND_Y, NORMAL_NOTES, PROJECTILE, ROUND_TIME, ROUNDS_TO_WIN, VIEW_H, VIEW_W, fighterById } from './config.js';
 import { Fighter, resolveHits, breaksProjectile } from './fighter.js';
@@ -48,6 +52,16 @@ export class Game {
     this.sel = { p1: 0, p2: 1, p1Locked: false, p2Locked: false };
     this.winner = null;
     this.roundWinner = null;
+    // BUILD 6 flow: menu state shared by the match-end results screen
+    // and the pause menu. menuRects is rebuilt by every render of the
+    // active menu so mouse clicks hit-test against what is on screen.
+    this.menuSel = 0;
+    this.menuRects = [];
+    this.pointer = null; // last pointer position in view coords (hover)
+    this.click = null; // queued pointer click in view coords
+    this._hoverSeen = null; // pointer position the hover highlight last used
+    this.matchStartAt = 0; // this.time when the current match began
+    this.matchSeconds = 0; // frozen match duration, shown at match end
     this.cpuBrain = { nextThink: 0, plan: 'approach', until: 0, specialAt: 0, chain: 0 };
     this._titleT = 0;
     this._slowAcc = 0;
@@ -65,6 +79,7 @@ export class Game {
       hitstop: (n) => { this.hitstop = Math.max(this.hitstop, n); },
       flash: (color) => { this.flashT = 6; this.flashColor = color; },
       spawnProjectile: (owner, kind, strength) => this.spawnProjectile(owner, kind, strength),
+      spawnFlameSplash: (owner) => this.spawnFlameSplash(owner),
       spawnPillar: (owner, targetX) => this.spawnPillar(owner, targetX),
       spawnPillarSeries: (owner, targetX) => this.spawnPillarSeries(owner, targetX),
       spawnSwordWave: (owner, vy) => this.spawnSwordWave(owner, vy),
@@ -87,11 +102,14 @@ export class Game {
       // BUILD 5: Enshin's dark harrow — an orange-red flame front that
       // races along the floor. Light crawls, heavy tears (the wave
       // artist's light/heavy speed split, on the ground).
+      // BUILD 6: a bigger fire — the front stands taller and wider
+      // (r 30), and the renderer grew to match: what you see is what
+      // hits. (On QCB+P now; the chain took QCF+P back.)
       const speed = strength === 'H' ? owner.def.projSpeedH : owner.def.projSpeedL;
       this.projectiles.push({
         kind, owner, att, hits: 1, hitCount: 0, lastHitAt: -99,
-        x: owner.x + owner.facing * 58, y: GROUND_Y - 24,
-        vx: owner.facing * speed, r: 23, life: 170, spin: Math.random() * 6,
+        x: owner.x + owner.facing * 58, y: GROUND_Y - 27,
+        vx: owner.facing * speed, r: 30, life: 170, spin: Math.random() * 6,
       });
       return;
     }
@@ -109,12 +127,28 @@ export class Game {
     });
   }
 
+  // BUILD 6: the Crimson Lotus Kick's landing splash — a fan of
+  // flame bursting where the diving kick comes down. A real, short-
+  // lived hitbox (r 70) that covers the landing: it catches a foe
+  // standing in the landing zone even when the kick itself flew past.
+  spawnFlameSplash(owner) {
+    const x = owner.x + owner.facing * 44;
+    this.projectiles.push({
+      kind: 'splash', owner, x, y: GROUND_Y - 18, vx: 0, r: 70,
+      hits: 1, hitCount: 0, lastHitAt: -99, life: 13, spin: 0,
+      att: { dmg: 5, hitstun: 12, blockstun: 8, kb: 5, launch: 0, level: 'mid', hard: false, hitstop: 4, chip: 1, kind: 'splash', weapon: 'flame' },
+    });
+    this.spawnBurst(x, GROUND_Y - 26, 'flame', false);
+  }
+
   // Enshin's super: a pillar of fire erupting where the foe stands.
+  // BUILD 6: a fatter, taller column (boxW 132, boxH 368) — the
+  // renderer reads the same numbers, so the visible fire IS the hitbox.
   spawnPillar(owner, targetX, opts = {}) {
     const x = Math.max(120, Math.min(VIEW_W - 120, targetX));
     this.projectiles.push({
-      kind: 'pillar', owner, x, y: GROUND_Y, vx: 0, r: 50,
-      boxW: 100, boxH: 320, life: 46, spin: 0,
+      kind: 'pillar', owner, x, y: GROUND_Y, vx: 0, r: 64,
+      boxW: 132, boxH: 368, life: 46, spin: 0,
       hits: opts.hits ?? 4, hitCount: 0, lastHitAt: -99,
       att: { dmg: opts.dmg ?? 8, hitstun: 14, blockstun: 9, kb: 6, launch: 0, level: 'mid', hard: false, hitstop: 6, chip: 2, kind: 'pillar' },
     });
@@ -218,6 +252,9 @@ export class Game {
 
   startMatch(p1Id, p2Id, vsCpu) {
     this.vsCpu = !!vsCpu;
+    this.matchStartAt = this.time;
+    this.matchSeconds = 0;
+    this.menuSel = 0;
     this.p1 = new Fighter(fighterById(p1Id), START_X.p1, 1);
     this.p2 = new Fighter(fighterById(p2Id), START_X.p2, -1);
     this.p1.ghostHp = this.p1.hp;
@@ -275,6 +312,12 @@ export class Game {
     if (winnerFighter && winnerFighter.roundsWon >= ROUNDS_TO_WIN) {
       this.winner = winnerFighter;
       this.phase = 'matchEnd';
+      // BUILD 6: freeze the match clock for the results screen and
+      // start the results menu on REMATCH.
+      this.matchSeconds = Math.max(1, Math.round((this.time - this.matchStartAt) / 60));
+      this.menuSel = 0;
+      this.click = null;
+      this._hoverSeen = this.pointer ? { x: this.pointer.x, y: this.pointer.y } : null;
       if (!winnerFighter.ko) winnerFighter.state = 'win';
       this.setBanner(`${winnerFighter.name} WINS!`, winnerFighter.def.taunt, '#ffd23e', 240);
       this.sound.win();
@@ -297,9 +340,24 @@ export class Game {
       if (this.input.wasPressed(['KeyP', 'Escape']) && this.time - this._pauseAt > 8) {
         this.paused = !this.paused;
         this._pauseAt = this.time;
+        if (this.paused) {
+          this.menuSel = 0;
+          this._hoverSeen = this.pointer ? { x: this.pointer.x, y: this.pointer.y } : null;
+        }
         this.sound.select();
       }
-      if (this.paused) return;
+      if (this.paused) {
+        // BUILD 6: the pause screen is a menu too — resume, back to
+        // character select, or back to title, by keyboard or mouse.
+        // (Esc/P resume is the toggle above; Enter/click confirms.)
+        if (!this.input.wasPressed(['KeyP', 'Escape'])) {
+          const id = this.menuInput(this.pauseMenuItems());
+          if (id) this.activateMenuItem(id);
+        } else {
+          this.click = null;
+        }
+        return;
+      }
     }
 
     // BGM follows the phase: menu loop off the fight, battle loop in it.
@@ -391,14 +449,19 @@ export class Game {
       }
       this.pendingPillars = this.pendingPillars.filter((p) => p.at > this.time);
       // BUILD 4: Yaksha Rise drags a tail of violet flame as it climbs.
+      // BUILD 6: Demon Flame Rise drags a tail of ORANGE flame the
+      // same way — the whole column of the rise burns.
       for (const f of [this.p1, this.p2]) {
-        if (f.attack && f.attack.kind === 'clawrise' && !f.onGround) {
+        const riseKind = f.attack && (f.attack.kind === 'clawrise' || f.attack.kind === 'flamedp') && !f.onGround
+          ? f.attack.kind : null;
+        if (riseKind) {
+          const cols = riseKind === 'flamedp' ? ['#ff7a1a', '#ffc46b', '#ff3d00'] : ['#9b30ff', '#d9a5ff', '#e08cff'];
           for (let i = 0; i < 2; i++) {
             this.particles.push({
               kind: 'spark',
               x: f.x - f.facing * 8 + (Math.random() - 0.5) * 34,
               y: f.y - 118 + (Math.random() - 0.5) * 76,
-              color: ['#9b30ff', '#d9a5ff', '#e08cff'][Math.floor(Math.random() * 3)],
+              color: cols[Math.floor(Math.random() * 3)],
               vx: -f.facing * (1 + Math.random() * 2), vy: 2.4 + Math.random() * 1.6,
               life: 13 + Math.random() * 8, maxLife: 21, size: 2.6,
             });
@@ -480,14 +543,20 @@ export class Game {
     }
 
     if (this.phase === 'matchEnd') {
-      if (this.input.wasPressed(['Enter', 'Space'])) {
-        this.sound.select();
-        this.startMatch(this.p1.def.id, this.p2.def.id, this.vsCpu);
-      }
-      if (this.input.wasPressed(['Escape'])) {
-        this.sound.select();
-        this.phase = 'title';
-        this.phaseT = 0;
+      // BUILD 6: the results menu (see renderMatchEnd). A short input
+      // lock keeps the winning player's last attack presses from
+      // blowing straight past the screen; after it, Enter confirms
+      // the highlighted button (REMATCH by default), Esc goes to the
+      // title, and every button is clickable.
+      if (this.phaseT > 40) {
+        if (this.input.wasPressed(['Escape'])) {
+          this.activateMenuItem('title');
+        } else {
+          const id = this.menuInput(this.endMenuItems());
+          if (id) this.activateMenuItem(id);
+        }
+      } else {
+        this.click = null;
       }
     }
   }
@@ -525,7 +594,7 @@ export class Game {
         const foe = pr.owner === this.p1 ? this.p2 : this.p1;
         if (this.time % 3 === 0) {
           this.particles.push({
-            kind: 'spark', x: pr.x + (Math.random() - 0.5) * 70, y: GROUND_Y - Math.random() * 260,
+            kind: 'spark', x: pr.x + (Math.random() - 0.5) * 96, y: GROUND_Y - Math.random() * 330,
             color: ['#ff7a1a', '#ffc46b', '#ff3d00'][Math.floor(Math.random() * 3)],
             vx: (Math.random() - 0.5) * 1.5, vy: -2 - Math.random() * 2,
             life: 12 + Math.random() * 8, maxLife: 20, size: 2,
@@ -623,9 +692,9 @@ export class Game {
             pr.lastHitAt = this.time;
             this.spawnSparks(pr.x, pr.y, pr.owner.def.light, pr.kind === 'super' ? 22 : 14);
             if (pr.kind === 'groundflame') this.spawnBurst(pr.x, pr.y, 'claw', false);
-            if (pr.kind === 'flamewave') this.spawnBurst(pr.x, pr.y, 'flame', false);
+            if (pr.kind === 'flamewave' || pr.kind === 'splash') this.spawnBurst(pr.x, pr.y, 'flame', false);
             this.shake = Math.max(this.shake, pr.kind === 'super' ? 7 : 4);
-            this.sound[pr.kind === 'groundflame' || pr.kind === 'flamewave' ? 'flameHit' : pr.kind === 'super' ? 'burst' : 'punch']();
+            this.sound[pr.kind === 'groundflame' || pr.kind === 'flamewave' || pr.kind === 'splash' ? 'flameHit' : pr.kind === 'super' ? 'burst' : 'punch']();
             if (pr.hitCount >= (pr.hits || 1)) dead = true;
           } else if (foe.invulnT > 0) {
             dead = true; // the uppercut bats the shot away
@@ -642,6 +711,98 @@ export class Game {
     return { left: false, right: false, up: false, down: false, jumpPressed: false,
       lpPressed: false, lkPressed: false, hpPressed: false, hkPressed: false,
       history: [], frame: this.time, special: null };
+  }
+
+  // ---- BUILD 6 flow: menus (match-end results + pause exits) ----
+
+  // Pointer feed from main.js, in view coordinates. Hover highlights,
+  // a click activates the button under the cursor.
+  handlePointer(x, y, isClick) {
+    this.pointer = { x, y };
+    if (isClick) this.click = { x, y };
+  }
+
+  endMenuItems() {
+    return [
+      { id: 'rematch', label: '再来一局 · REMATCH', hint: 'Enter' },
+      { id: 'select', label: '重新选人 · CHARACTER SELECT', hint: '' },
+      { id: 'title', label: '回标题 · TITLE', hint: 'Esc' },
+    ];
+  }
+
+  pauseMenuItems() {
+    return [
+      { id: 'resume', label: '继续战斗 · RESUME', hint: 'Esc' },
+      { id: 'select', label: '重新选人 · SELECT', hint: '' },
+      { id: 'title', label: '回标题 · TITLE', hint: '' },
+    ];
+  }
+
+  activateMenuItem(id) {
+    this.sound.select();
+    if (id === 'rematch') {
+      this.startMatch(this.p1.def.id, this.p2.def.id, this.vsCpu);
+    } else if (id === 'resume') {
+      this.paused = false;
+      this._pauseAt = this.time;
+    } else if (id === 'select') {
+      // Back to character select, cursors pre-set on the fighters
+      // just used; in 1P mode the CPU side stays locked as before.
+      this.paused = false;
+      this.phase = 'select';
+      this.phaseT = 0;
+      this.sel = {
+        p1: Math.max(0, FIGHTERS.findIndex((f) => f.id === this.p1.def.id)),
+        p2: Math.max(0, FIGHTERS.findIndex((f) => f.id === this.p2.def.id)),
+        p1Locked: false,
+        p2Locked: this.vsCpu,
+      };
+    } else if (id === 'title') {
+      this.paused = false;
+      this.phase = 'title';
+      this.phaseT = 0;
+    }
+    this.click = null;
+  }
+
+  // One frame of menu input for the given item list. Returns the
+  // activated item id, or null. Keyboard: up/down (W/S or arrows)
+  // moves the highlight, Enter/Space/J confirms. Mouse: hover moves
+  // the highlight, click activates the button under the cursor.
+  menuInput(items) {
+    if (this.input.wasPressed(['ArrowUp', 'KeyW'])) {
+      this.menuSel = (this.menuSel + items.length - 1) % items.length;
+      this.sound.move();
+    }
+    if (this.input.wasPressed(['ArrowDown', 'KeyS'])) {
+      this.menuSel = (this.menuSel + 1) % items.length;
+      this.sound.move();
+    }
+    const hit = (pt) => this.menuRects.findIndex((r) =>
+      pt.x >= r.x && pt.x <= r.x + r.w && pt.y >= r.y && pt.y <= r.y + r.h);
+    // Hover moves the highlight only when the mouse actually MOVES:
+    // a cursor left resting over a button must not hijack the
+    // keyboard selection (found by the flow test — Enter confirmed
+    // the button under a long-parked cursor instead of REMATCH).
+    if (this.pointer && (!this._hoverSeen
+      || this._hoverSeen.x !== this.pointer.x || this._hoverSeen.y !== this.pointer.y)) {
+      this._hoverSeen = { x: this.pointer.x, y: this.pointer.y };
+      const i = hit(this.pointer);
+      if (i >= 0) this.menuSel = i;
+    }
+    if (this.click) {
+      const c = this.click;
+      this.click = null;
+      const i = hit(c);
+      if (i >= 0) {
+        this.menuSel = i;
+        return items[i].id;
+      }
+    }
+    if (this.input.wasPressed(['Enter', 'Space', 'NumpadEnter', 'KeyJ'])) {
+      return items[this.menuSel].id;
+    }
+    return null;
   }
 
   updateSelect() {
@@ -796,14 +957,10 @@ export class Game {
         ctx.fillRect(0, 0, VIEW_W, VIEW_H);
         ctx.globalAlpha = 1;
       }
-      if (this.banner && this.time < this.banner.until) {
+      if (this.banner && this.time < this.banner.until && this.phase !== 'matchEnd') {
         this.renderer.centerBanner(this.banner.main, this.banner.sub, this.banner.color, this.banner.scale || 1);
       }
-      if (this.phase === 'matchEnd') {
-        ctx.fillStyle = 'rgba(0,0,0,0.45)';
-        ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-        this.renderer.centerBanner(`${this.winner.name} WINS!`, 'Enter — rematch · Esc — title', '#ffd23e', 1.2);
-      }
+      if (this.phase === 'matchEnd') this.renderMatchEnd();
       if (this.paused) this.renderPause();
     }
     ctx.restore();
@@ -857,6 +1014,82 @@ export class Game {
     });
   }
 
+  // One menu button (match-end results + pause menu). The selected
+  // button is filled pink with a gold frame and a caret; the key hint
+  // sits at its right edge.
+  drawButton(r, label, hint, selected) {
+    const ctx = this.ctx;
+    ctx.beginPath();
+    ctx.roundRect(r.x, r.y, r.w, r.h, 10);
+    ctx.fillStyle = selected ? 'rgba(255,46,136,0.94)' : 'rgba(10,13,32,0.94)';
+    ctx.fill();
+    ctx.lineWidth = selected ? 3 : 2;
+    ctx.strokeStyle = selected ? '#ffd23e' : 'rgba(140,160,200,0.55)';
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 21px "Arial Black", "Noto Sans CJK SC", Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(label, r.x + r.w / 2, r.y + r.h / 2 + 8);
+    if (selected) {
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#ffd23e';
+      ctx.font = '900 20px Arial, sans-serif';
+      ctx.fillText('▶', r.x + 16, r.y + r.h / 2 + 7);
+    }
+    if (hint) {
+      ctx.textAlign = 'right';
+      ctx.fillStyle = 'rgba(255,255,255,0.7)';
+      ctx.font = '600 12px Arial, sans-serif';
+      ctx.fillText(hint, r.x + r.w - 14, r.y + r.h / 2 + 4);
+    }
+    ctx.textAlign = 'center';
+  }
+
+  // BUILD 6: the match-end results screen. Winner, final score and
+  // match time big and unmissable, then the three exits as real
+  // buttons — no page reload is ever needed after a match.
+  renderMatchEnd() {
+    const ctx = this.ctx;
+    const w = this.winner;
+    ctx.fillStyle = 'rgba(2,3,10,0.62)';
+    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    ctx.textAlign = 'center';
+    ctx.save();
+    ctx.shadowColor = '#ffd23e';
+    ctx.shadowBlur = 26;
+    ctx.fillStyle = '#ffd23e';
+    ctx.font = '900 64px "Arial Black", "Noto Sans CJK SC", Arial, sans-serif';
+    ctx.fillText(`${w.def.kanji} ${w.name} WINS!`, VIEW_W / 2, 148);
+    ctx.restore();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '700 21px Arial, sans-serif';
+    ctx.fillText(w.def.taunt, VIEW_W / 2, 184);
+    // Final score, winner's rounds first, both names flanking it.
+    ctx.font = '900 58px "Arial Black", Arial, sans-serif';
+    ctx.fillStyle = w === this.p1 ? '#ffd23e' : '#ffffff';
+    ctx.fillText(`${this.p1.name}  ${this.p1.roundsWon}`, VIEW_W / 2 - 218, 262);
+    ctx.fillStyle = '#ff2e88';
+    ctx.fillText('—', VIEW_W / 2, 262);
+    ctx.fillStyle = w === this.p2 ? '#ffd23e' : '#ffffff';
+    ctx.fillText(`${this.p2.roundsWon}  ${this.p2.name}`, VIEW_W / 2 + 218, 262);
+    const mm = String(Math.floor(this.matchSeconds / 60));
+    const ss = String(this.matchSeconds % 60).padStart(2, '0');
+    ctx.fillStyle = '#a5ecff';
+    ctx.font = '700 24px Arial, sans-serif';
+    ctx.fillText(`TIME ${mm}:${ss} · BEST OF 3 ROUNDS`, VIEW_W / 2, 300);
+    // The three exits.
+    const items = this.endMenuItems();
+    const bw = 460;
+    const bh = 56;
+    const gap = 14;
+    const y0 = 336;
+    this.menuRects = items.map((it, i) => ({ id: it.id, x: VIEW_W / 2 - bw / 2, y: y0 + i * (bh + gap), w: bw, h: bh }));
+    items.forEach((it, i) => this.drawButton(this.menuRects[i], it.label, it.hint, i === this.menuSel));
+    ctx.fillStyle = 'rgba(255,255,255,0.66)';
+    ctx.font = '15px Arial, sans-serif';
+    ctx.fillText('↑↓ / W S 选择 · Enter 确认 · 鼠标点击也可以 · Enter = 再来一局 · Esc = 回标题', VIEW_W / 2, y0 + 3 * (bh + gap) + 26);
+  }
+
   renderPause() {
     const ctx = this.ctx;
     ctx.fillStyle = 'rgba(3,5,14,0.84)';
@@ -877,6 +1110,20 @@ export class Game {
     ctx.fillStyle = '#7e90b8';
     ctx.font = '13px Arial, sans-serif';
     ctx.fillText('Hold away to walk back and guard · down+away guards low · jump-ins must be guarded standing · LP+LK throws', VIEW_W / 2, 386);
+    // BUILD 6: pause exits — resume / character select / title as a
+    // button row under the move lists (keyboard or mouse).
+    const items = this.pauseMenuItems();
+    const bw = 300;
+    const bh = 52;
+    const gap = 20;
+    const total = bw * items.length + gap * (items.length - 1);
+    const x0 = VIEW_W / 2 - total / 2;
+    const y0 = 428;
+    this.menuRects = items.map((it, i) => ({ id: it.id, x: x0 + i * (bw + gap), y: y0, w: bw, h: bh }));
+    items.forEach((it, i) => this.drawButton(this.menuRects[i], it.label, it.hint, i === this.menuSel));
+    ctx.fillStyle = 'rgba(255,255,255,0.6)';
+    ctx.font = '14px Arial, sans-serif';
+    ctx.fillText('↑↓ 选择 · Enter 确认 · 鼠标点击也可以', VIEW_W / 2, y0 + bh + 34);
   }
 
   renderTitle() {

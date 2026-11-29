@@ -380,7 +380,7 @@ try {
   // through the real trySpecials path; supers must fire the freeze.
   const ROSTER = {
     sosuke: { qcfP: 'fireball', dpP: 'dragon', qcbK: 'spin', superKind: 'super' },
-    enshin: { qcfP: 'flamewave', dpP: 'flamedp', qcbK: 'flykick', qcbP: 'chainF1', superKind: 'pillarCast' },
+    enshin: { qcfP: 'chainF1', dpP: 'flamedp', qcbK: 'flykick', qcbP: 'flamewave', superKind: 'pillarCast' },
     genya: { qcfP: 'groundflame', dpP: 'clawrise', qcbP: 'chainC1', qcfK: 'dashgrab', superKind: 'superrave' },
     yukishiro: { qcfP: 'iaidash', dpP: 'swallow', qcbK: 'phantom', qcbP: 'snow', superKind: 'supercut' },
   };
@@ -436,10 +436,10 @@ try {
   // punch, a late rekka re-press).
   await freshMatch('enshin', 'sosuke', 420, 900);
   { const wp = watchKinds(1800); await qcfKeysB4(170, 90); await tap(ws, 'KeyJ', 'j'); await releaseP1Dirs(); const seen = await wp;
-    check('B5 enshin QCF+P at human (slow) speed -> dark flame wave (was the rekka in B4)', seen.includes('flamewave'), JSON.stringify(seen)); }
+    check('B6 enshin QCF+P at human (slow) speed -> flame chain (the 02 layout: the rekka is home)', seen.includes('chainF1'), JSON.stringify(seen)); }
   await freshMatch('enshin', 'sosuke', 420, 900);
   { const wp = watchKinds(1800); await qcbKeysB4(170, 90); await tap(ws, 'KeyJ', 'j'); await releaseP1Dirs(); const seen = await wp;
-    check('B5 enshin QCB+P at human (slow) speed -> flame chain (rekka moved, feel intact)', seen.includes('chainF1'), JSON.stringify(seen)); }
+    check('B6 enshin QCB+P at human (slow) speed -> dark flame wave (moved, feel intact)', seen.includes('flamewave'), JSON.stringify(seen)); }
   await freshMatch('enshin', 'sosuke', 420, 900);
   { const wp = watchKinds(1800); await key(ws, 'keyDown', 'KeyD', 'd'); await sleep(110); await key(ws, 'keyDown', 'KeyS', 's'); await sleep(130); await tap(ws, 'KeyJ', 'j'); await releaseP1Dirs(); const seen = await wp;
     check('B4 enshin DP+P keyboard ROLL (hold F, roll to DF) -> flame rise', seen.includes('flamedp'), JSON.stringify(seen)); }
@@ -447,18 +447,48 @@ try {
   { const wp = watchKinds(1800); await qcbKeysB4(170, 90); await tap(ws, 'KeyK', 'k'); await releaseP1Dirs(); const seen = await wp;
     check('B4 enshin QCB+K at human (slow) speed -> crimson lotus', seen.includes('flykick'), JSON.stringify(seen)); }
   await freshMatch('enshin', 'sosuke', 420, 560);
-  { const wp = watchKinds(2600); await qcbKeysB4(95, 55); await tap(ws, 'KeyJ', 'j'); await releaseP1Dirs();
+  { const wp = watchKinds(2600); await qcfKeysB4(95, 55); await tap(ws, 'KeyJ', 'j'); await releaseP1Dirs();
     await poll(`window.__game.p1.attack && window.__game.p1.attack.kind === 'chainF1'`, 1200);
     await sleep(300); await tap(ws, 'KeyJ', 'j'); await sleep(280); await tap(ws, 'KeyJ', 'j'); const seen = await wp;
-    check('B5 enshin rekka (on QCB+P now) chains on a LATE re-press (input buffer)', seen.includes('chainF2') && seen.includes('chainF3'), JSON.stringify(seen)); }
+    check('B6 enshin rekka (back on QCF+P) chains on a LATE re-press (input buffer)', seen.includes('chainF2') && seen.includes('chainF3'), JSON.stringify(seen)); }
+
+  // B6-0. The same two motions from the P2 seat, at human speed:
+  // Enshin on the right faces LEFT, so his quarter-circle forward is
+  // down-then-LEFT and his quarter-circle back is down-then-RIGHT.
+  // (The BUILD 5 complaint was filed from real two-player inputs —
+  // both seats get verified, not just P1's.)
+  const watchKindsP2 = async (ms) => {
+    const seen = []; const t0 = Date.now();
+    while (Date.now() - t0 < ms) {
+      const k = await evalJs(ws, `window.__game.p2.attack ? window.__game.p2.attack.kind : null`);
+      if (k && seen[seen.length - 1] !== k) seen.push(k);
+      await sleep(24);
+    }
+    return seen;
+  };
+  const releaseP2Dirs = async () => { for (const c of ['ArrowDown', 'ArrowLeft', 'ArrowRight']) await key(ws, 'keyUp', c, c); };
+  await freshMatch('sosuke', 'enshin', 300, 880);
+  { const wp = watchKindsP2(1800);
+    await key(ws, 'keyDown', 'ArrowDown', 'ArrowDown'); await sleep(170);
+    await key(ws, 'keyDown', 'ArrowLeft', 'ArrowLeft'); await sleep(170);
+    await key(ws, 'keyUp', 'ArrowDown', 'ArrowDown'); await sleep(90);
+    await tap(ws, 'Comma', ',', 55); await releaseP2Dirs(); const seen = await wp;
+    check('B6 enshin P2-seat slow QCF+P (down, toward) -> flame chain', seen.includes('chainF1'), JSON.stringify(seen)); }
+  await freshMatch('sosuke', 'enshin', 300, 880);
+  { const wp = watchKindsP2(1800);
+    await key(ws, 'keyDown', 'ArrowDown', 'ArrowDown'); await sleep(170);
+    await key(ws, 'keyDown', 'ArrowRight', 'ArrowRight'); await sleep(170);
+    await key(ws, 'keyUp', 'ArrowDown', 'ArrowDown'); await sleep(90);
+    await tap(ws, 'Comma', ',', 55); await releaseP2Dirs(); const seen = await wp;
+    check('B6 enshin P2-seat slow QCB+P (down, away) -> dark flame wave', seen.includes('flamewave'), JSON.stringify(seen)); }
 
   // B5-1. The dark flame wave itself, with REAL keys at long range:
   // the light wave crawls, the heavy wave tears, both visibly cross
   // the stage (the BUILD 4 complaint: QCF+P at range was an empty
-  // punch swinging at air).
+  // punch swinging at air). BUILD 6: the wave rides QCB+P now.
   const castWaveB5 = async (heavy) => {
     await freshMatch('enshin', 'sosuke', 300, 1150);
-    await qcfKeysB4(95, 55);
+    await qcbKeysB4(95, 55);
     await tap(ws, heavy ? 'KeyU' : 'KeyJ', heavy ? 'u' : 'j');
     await releaseP1Dirs();
     let w0 = null;
@@ -478,15 +508,18 @@ try {
     return { w0, travel: w0 ? maxX - w0.x : 0 };
   };
   const waveL = await castWaveB5(false);
-  check('B5 enshin QCF+LP (real keys, long range) sends a ground flame wave >= 300px', !!waveL.w0 && waveL.travel >= 300, JSON.stringify(waveL));
+  check('B6 enshin QCB+LP (real keys, long range) sends a ground flame wave >= 300px', !!waveL.w0 && waveL.travel >= 300, JSON.stringify(waveL));
   const waveH = await castWaveB5(true);
-  check('B5 enshin QCF+HP wave flies FASTER than the light wave', !!waveH.w0 && !!waveL.w0 && Math.abs(waveH.w0.vx) > Math.abs(waveL.w0.vx), `L vx=${waveL.w0?.vx} H vx=${waveH.w0?.vx}`);
+  check('B6 enshin QCB+HP wave flies FASTER than the light wave', !!waveH.w0 && !!waveL.w0 && Math.abs(waveH.w0.vx) > Math.abs(waveL.w0.vx), `L vx=${waveL.w0?.vx} H vx=${waveH.w0?.vx}`);
+  { const rNow = await evalJs(ws, `(() => { const g = window.__game; g.p1.x = 300; g.p2.x = 1150; g.p1.startAttack('flamewave'); return true; })()`);
+    const rSeen = await poll(`window.__game.projectiles.some((p) => p.kind === 'flamewave' && p.r === 30)`, 1200);
+    check('B6 flame wave hitbox radius is 30', !!rSeen, `started=${rNow}`); }
 
   // B5-2. The flame wave is an ordinary shot: a weapon strike swats
   // it (regression guard for the BUILD 4 swat law). It crawls on the
   // floor, so the swat is a CROUCHING cut — a standing slash passes
   // over it (checked: the standing box spans y 454-502, the wave
-  // y 575-621; the crouch cut spans 548-590 and connects).
+  // y 565-625 (BUILD 6: r 30); the crouch cut spans 548-590 and connects).
   await freshMatch('yukishiro', 'enshin', 560, 320);
   await evalJs(ws, `window.__game.p2.startAttack('flamewave');`);
   await key(ws, 'keyDown', 'KeyS', 's');
@@ -664,8 +697,11 @@ try {
   await auditFront('sosuke', 'spin', 'sosuke cyclone kick');
   await auditFront('sosuke', 'super', 'sosuke vacuum barrage');
   await auditFront('enshin', 'hp', 'enshin heavy punch');
-  await auditFront('enshin', 'flamewave', 'B5 enshin dark flame wave');
+  await auditFront('enshin', 'flamewave', 'B6 enshin dark flame wave');
   await auditFront('enshin', 'chainF1', 'enshin flame chain');
+  // BUILD 6: the chain's rushing step + flame-eruption box must
+  // CONNECT at mid range — the '02 burst is not a fist swung at air.
+  await auditFront('enshin', 'chainF1', 'B6 enshin flame chain CONNECTS at mid range (200px)', 200);
   await auditFront('enshin', 'flamedp', 'enshin flame rise', 130);
   await auditFront('enshin', 'flykick', 'enshin crimson lotus');
   await auditFront('enshin', 'pillarCast', 'enshin pillar chain');
@@ -771,13 +807,12 @@ try {
   await punishCase('sosuke', 'fireball', 'block', 130, 0, 0, 'hado surge blocked point-blank -> punish the cast', true);
   await punishCase('sosuke', 'spin', 'block', 130, 0, 0, 'cyclone blocked -> drops, heavy punish', true);
   await punishCase('sosuke', 'super', 'block', 130, 0, 10, 'vacuum barrage blocked -> punish (small window)', true);
-  await punishCase('enshin', 'chainF1', 'wait', 225, 10, 0, 'flame chain 1 whiffed -> punish');
-  await punishCase('enshin', 'chainF3', 'wait', 235, 12, 0, 'flame chain 3 whiffed -> punish');
+  await punishCase('enshin', 'chainF1', 'wait', 275, 10, 0, 'flame chain 1 whiffed -> punish (dist widened: the B6 eruption reaches further)');
+  await punishCase('enshin', 'chainF3', 'wait', 260, 12, 0, 'flame chain 3 whiffed -> punish');
   await punishCase('enshin', 'flamedp', 'wait', 230, 16, 0, 'flame rise whiffed -> heavy punish');
-  await punishCase('enshin', 'flykick', 'block', 130, 0, 0, 'crimson lotus blocked -> punish the landing');
   await punishCase('enshin', 'pillarCast', 'block', 130, 0, 0, 'pillar cast blocked -> punish the cast', true);
   await punishCase('genya', 'groundflame', 'block', 130, 0, 0, 'dark flame blocked point-blank -> punish', true);
-  await punishCase('enshin', 'flamewave', 'block', 130, 0, 0, 'B5 dark flame wave blocked point-blank -> punish the cast', true);
+  await punishCase('enshin', 'flamewave', 'block', 130, 0, 0, 'B6 dark flame wave blocked point-blank -> punish the cast', true);
   await punishCase('genya', 'chainC1', 'wait', 220, 9, 0, 'nightbloom 1 whiffed -> punish');
   await punishCase('genya', 'chainC3', 'wait', 230, 11, 0, 'nightbloom 3 whiffed -> punish');
   await punishCase('genya', 'clawrise', 'wait', 230, 16, 0, 'yaksha rise whiffed -> heavy punish');
@@ -788,6 +823,90 @@ try {
   await punishCase('yukishiro', 'swallow', 'wait', 230, 14, 0, 'swallow whiffed -> heavy punish');
   await punishCase('yukishiro', 'snow', 'wait', 300, 20, 0, 'fine snow whiffed -> punish');
   await punishCase('yukishiro', 'supercut', 'wait', 520, 36, 0, 'swallow requiem whiffed -> punish');
+
+  // --- BUILD 6: the Crimson Lotus, rebuilt as a real dive kick ---
+  // Numbers, before -> after: startup 9 -> 7, damage 10 -> 14 (after
+  // Enshin's 0.95 multiplier), blockstun 10 -> 14, landing recovery
+  // 20 -> 12. Plus a flame trail, a guard bounce, and a landing
+  // splash with its own hitbox.
+  await freshMatch('enshin', 'sosuke', 420, 900);
+  const lotusStats = await evalJs(ws, `(() => { const g = window.__game; g.p1.startAttack('flykick'); const d = g.p1.attackData(); return { startup: d.startup, dmg: d.dmg, blockstun: d.blockstun, recovery: d.recovery }; })()`);
+  check('B6 crimson lotus buffs: startup 7 (was 9), dmg 14 (was 10), blockstun 14 (was 10), landing recovery 12 (was 20)',
+    lotusStats.startup === 7 && lotusStats.dmg === 14 && lotusStats.blockstun === 14 && lotusStats.recovery === 12, JSON.stringify(lotusStats));
+
+  // A BLOCKED lotus is no longer a free punish: the kick bounces off
+  // the guard and the landing is 12f behind a flame splash, so the
+  // scripted heavy that cashed in on BUILD 5 arrives LATE (or the
+  // window closes entirely). The move's risk now lives in its long
+  // flight — see the anti-air case below.
+  await freshMatch('enshin', 'sosuke', 400, 530);
+  await installPunisher('block', 0, false);
+  await evalJs(ws, `window.__game.p1.startAttack('flykick');`);
+  let PB = null;
+  { const t0 = Date.now();
+    while (Date.now() - t0 < 5000) {
+      PB = await evalJs(ws, `window.__punish`);
+      if (PB && PB.blocked && PB.atkEndFrame >= 0 && PB.hitFrame >= 0) break;
+      if (PB && PB.blocked && PB.atkEndFrame >= 0 && Date.now() - t0 > 3200) break;
+      await sleep(60);
+    } }
+  await restorePlayer();
+  check('B6 blocked crimson lotus is NOT a free punish anymore (heavy arrives >= 4f late, or never)',
+    !!PB && PB.blocked && (PB.hitFrame < 0 || (PB.hitFrame - PB.atkEndFrame) >= 4), JSON.stringify(PB));
+
+  // The flight is the commitment: a rising uppercut beats the dive
+  // clean out of the air. That is the punish route BUILD 6 intends.
+  // Timing (frame-traced): the dive's box out-ranges the uppercut's
+  // (182 vs 142 centre-gap), so an uppercut started from far out is
+  // stuffed on the exact frame its invulnerability ends. Started at
+  // true anti-air range — the diver ~190px out — the kick's first
+  // contact whiffs through the invulnerable startup and the rise
+  // connects first. That is how a player times it, so that is what
+  // the test plays.
+  await freshMatch('enshin', 'sosuke', 420, 680);
+  await evalJs(ws, `window.__game.p1.startAttack('flykick');`);
+  await poll(`window.__game.p1.x > 485 && !window.__game.p1.onGround`, 1500);
+  await evalJs(ws, `window.__game.p2.startAttack('dragon');`);
+  const lotusBeaten = await poll(`window.__game.p1.hp < 95`, 1800);
+  check('B6 the diving lotus can be anti-aired: a rising uppercut beats it mid-flight', !!lotusBeaten);
+
+  // The landing splash is a real hitbox: first find where the kick
+  // lands, then stand a dummy just past the kick's own reach and let
+  // the splash — not the kick — do the damage.
+  await freshMatch('enshin', 'sosuke', 300, 1180);
+  await evalJs(ws, `window.__game.p1.startAttack('flykick');`);
+  const splashSeen = await poll(`window.__game.projectiles.some((p) => p.kind === 'splash')`, 2200);
+  check('B6 the lotus landing bursts into a flame splash', !!splashSeen);
+  let landX = 0;
+  { const t0 = Date.now();
+    while (Date.now() - t0 < 2200 && !landX) {
+      const s = await evalJs(ws, `(() => { const g = window.__game; return g.p1.onGround && !g.p1.attack ? Math.round(g.p1.x) : 0; })()`);
+      if (s) landX = s; else await sleep(30);
+    } }
+  // Dummy stands just past the kick's own reach (its box dies ~14
+  // frames before touchdown) but inside the splash fan (landing +44
+  // ± 70): the kick must NOT connect — the splash alone does 5.
+  await freshMatch('enshin', 'sosuke', 300, Math.min(1150, landX + 145));
+  await evalJs(ws, `window.__game.p1.startAttack('flykick');`);
+  let kickConnected = false;
+  let splashHp = 100;
+  { const t0 = Date.now();
+    while (Date.now() - t0 < 2600) {
+      const s = await evalJs(ws, `(() => { const g = window.__game; return { hp: g.p2.hp, kh: g.p1.attack ? g.p1.attack.hasHit : false }; })()`);
+      if (s.kh) kickConnected = true;
+      splashHp = s.hp;
+      if (s.hp < 100 && !kickConnected) break;
+      await sleep(25);
+    } }
+  check('B6 the landing splash DAMAGES a foe standing in the landing zone (kick flew past, splash caught him)',
+    landX > 0 && !kickConnected && splashHp === 95, `landX=${landX} kickConnected=${kickConnected} hp=${splashHp}`);
+
+  // BUILD 6: the Serpent Pillars are fatter and taller — and the
+  // hitbox numbers are the render numbers.
+  await freshMatch('enshin', 'sosuke', 300, 900);
+  await evalJs(ws, `(() => { const g = window.__game; g.p1.meter = 100; g.p1.startAttack('pillarCast'); return true; })()`);
+  const pillarSize = await poll(`(() => { const p = window.__game.projectiles.find((q) => q.kind === 'pillar'); return p ? (p.boxW === 132 && p.boxH === 368 ? 'ok' : p.boxW + 'x' + p.boxH) : null; })()`, 1500);
+  check('B6 serpent pillars erupt at 132x368 (was 100x320)', pillarSize === 'ok', JSON.stringify(pillarSize));
 
   // B4-9. Yukishiro's buffs, as numbers.
   await freshMatch('yukishiro', 'sosuke', 420, 900);
@@ -902,6 +1021,125 @@ try {
   await sleep(120);
   const yMid = await evalJs(ws, `window.__game.p1.y`);
   check('P1 jumps (leaves ground)', yMid < yBefore - 10, `${yBefore} -> ${yMid}`);
+
+  // 10b. BUILD 6 flow: whole matches played on ONE page load, then
+  // every exit of the results menu and the pause menu exercised —
+  // keyboard and mouse — with no reload anywhere. A marker planted
+  // on window proves the page never reloaded.
+  await nav('index.html');
+  await evalJs(ws, `window.__flowMark = 20261130; true`);
+  const flowPhase = async () => evalJs(ws, `window.__game.phase`);
+  const menuCenter = async (id) => evalJs(ws, `(() => { const r = (window.__game.menuRects || []).find((q) => q.id === '${id}'); return r ? { x: Math.round(r.x + r.w / 2), y: Math.round(r.y + r.h / 2) } : null; })()`);
+  const clickView = async (pt) => {
+    const rect = await evalJs(ws, `(() => { const b = document.getElementById('game').getBoundingClientRect(); return { left: b.left, top: b.top, width: b.width, height: b.height }; })()`);
+    const x = rect.left + (pt.x * rect.width) / 1280;
+    const y = rect.top + (pt.y * rect.height) / 720;
+    await ws.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
+    await sleep(60);
+    await ws.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
+    await sleep(300);
+  };
+  const lockBothAndFight = async () => {
+    await tap(ws, 'KeyJ', 'j');
+    await sleep(200);
+    await tap(ws, 'Numpad1', '1');
+    return poll(`window.__game.phase === 'fight'`, 6000);
+  };
+  // Play rounds with real punch keys until the match ends. The
+  // loser's health is drained through the hook so rounds end fast;
+  // the KO blow itself is always a real key-driven punch.
+  const playToMatchEnd = async () => {
+    const t0 = Date.now();
+    while (Date.now() - t0 < 60000) {
+      const ph = await flowPhase();
+      if (ph === 'matchEnd') { await sleep(900); return true; }
+      if (ph === 'fight') {
+        await evalJs(ws, `(() => { const g = window.__game; g.p2.hp = Math.min(g.p2.hp, 4); g.p1.x = g.p2.x - 70; g.p1.y = 622; return true; })()`);
+        await tap(ws, 'KeyJ', 'j', 60);
+      }
+      await sleep(350);
+    }
+    return false;
+  };
+  await tap(ws, 'Enter', 'Enter');
+  await sleep(400);
+  check('B6 flow: title Enter opens select', (await flowPhase()) === 'select');
+  check('B6 flow: select locks in and the fight starts', !!(await lockBothAndFight()));
+  check('B6 flow: a full match reaches the results screen', await playToMatchEnd());
+  const endInfo = await evalJs(ws, `(() => { const g = window.__game; return { winner: g.winner ? g.winner.def.id : null, w1: g.p1.roundsWon, w2: g.p2.roundsWon, secs: g.matchSeconds, rects: g.menuRects.map((r) => r.id) }; })()`);
+  check('B6 flow: results show the winner, a 2-round score and a match time',
+    endInfo.winner === 'sosuke' && endInfo.w1 === 2 && endInfo.w2 === 0 && endInfo.secs >= 1, JSON.stringify(endInfo));
+  check('B6 flow: results menu offers rematch / select / title buttons',
+    JSON.stringify(endInfo.rects) === JSON.stringify(['rematch', 'select', 'title']), JSON.stringify(endInfo.rects));
+  await tap(ws, 'ArrowDown', 'ArrowDown');
+  await sleep(200);
+  const selAfterDown = await evalJs(ws, `window.__game.menuSel`);
+  await tap(ws, 'ArrowUp', 'ArrowUp');
+  await sleep(200);
+  const selAfterUp = await evalJs(ws, `window.__game.menuSel`);
+  check('B6 flow: results menu navigates with the arrow keys', selAfterDown === 1 && selAfterUp === 0, `down=${selAfterDown} up=${selAfterUp}`);
+  // Results exit 1 (mouse): CHARACTER SELECT.
+  await clickView(await menuCenter('select'));
+  check('B6 flow: clicking CHARACTER SELECT returns to the select screen', (await flowPhase()) === 'select');
+  // Select screen Esc backs out to the title.
+  await tap(ws, 'Escape', 'Escape');
+  await sleep(300);
+  check('B6 flow: Esc on the select screen returns to the title', (await flowPhase()) === 'title');
+  // Pause exits: TITLE by mouse, then SELECT by mouse, then Esc resume.
+  await tap(ws, 'Enter', 'Enter');
+  await sleep(400);
+  await lockBothAndFight();
+  await tap(ws, 'KeyP', 'p');
+  await sleep(300);
+  check('B6 flow: P pauses the fight', (await evalJs(ws, `window.__game.paused`)) === true);
+  await clickView(await menuCenter('title'));
+  const afterPauseTitle = await evalJs(ws, `({ phase: window.__game.phase, paused: window.__game.paused })`);
+  check('B6 flow: pause menu TITLE exit returns to the title screen',
+    afterPauseTitle.phase === 'title' && afterPauseTitle.paused === false, JSON.stringify(afterPauseTitle));
+  await tap(ws, 'Enter', 'Enter');
+  await sleep(400);
+  await lockBothAndFight();
+  await tap(ws, 'KeyP', 'p');
+  await sleep(300);
+  await clickView(await menuCenter('select'));
+  check('B6 flow: pause menu SELECT exit returns to character select', (await flowPhase()) === 'select');
+  await lockBothAndFight();
+  await tap(ws, 'KeyP', 'p');
+  await sleep(300);
+  await tap(ws, 'Escape', 'Escape');
+  await sleep(300);
+  const resumed = await evalJs(ws, `({ phase: window.__game.phase, paused: window.__game.paused })`);
+  check('B6 flow: Esc resumes from pause', resumed.phase === 'fight' && resumed.paused === false, JSON.stringify(resumed));
+  // Results exit 2 (keyboard): Enter rematches the same fighters.
+  check('B6 flow: second full match reaches the results screen', await playToMatchEnd());
+  await tap(ws, 'Enter', 'Enter');
+  await sleep(600);
+  const rematch = await evalJs(ws, `(() => { const g = window.__game; return { phase: g.phase, a: g.p1.def.id, b: g.p2.def.id, round: g.round, w1: g.p1.roundsWon, w2: g.p2.roundsWon }; })()`);
+  check('B6 flow: Enter on the results screen rematches the same fighters at round 1',
+    (rematch.phase === 'intro' || rematch.phase === 'fight') && rematch.a === 'sosuke' && rematch.b === 'enshin'
+      && rematch.round === 1 && rematch.w1 === 0 && rematch.w2 === 0, JSON.stringify(rematch));
+  // Results exit 3 (mouse): the REMATCH button.
+  await poll(`window.__game.phase === 'fight'`, 6000);
+  check('B6 flow: third full match reaches the results screen', await playToMatchEnd());
+  await clickView(await menuCenter('rematch'));
+  await sleep(600);
+  const rematch2 = await evalJs(ws, `(() => { const g = window.__game; return { phase: g.phase, a: g.p1.def.id, b: g.p2.def.id, round: g.round }; })()`);
+  check('B6 flow: clicking REMATCH restarts the same match-up',
+    (rematch2.phase === 'intro' || rematch2.phase === 'fight') && rematch2.a === 'sosuke' && rematch2.b === 'enshin' && rematch2.round === 1,
+    JSON.stringify(rematch2));
+  // Results exit 4 (keyboard): Esc returns to the title.
+  await poll(`window.__game.phase === 'fight'`, 6000);
+  check('B6 flow: fourth full match reaches the results screen', await playToMatchEnd());
+  await tap(ws, 'Escape', 'Escape');
+  await sleep(400);
+  check('B6 flow: Esc on the results screen returns to the title', (await flowPhase()) === 'title');
+  const flowMark = await evalJs(ws, `window.__flowMark`);
+  check('B6 flow: the whole flow ran on one page load (no reload)', flowMark === 20261130, `mark=${flowMark}`);
+  const flowErrs = ws.events.filter((e) =>
+    (e.method === 'Runtime.exceptionThrown') ||
+    (e.method === 'Runtime.consoleAPICalled' && e.params?.type === 'error'));
+  check('B6 flow: no console errors during the flow run', flowErrs.length === 0,
+    flowErrs.slice(0, 3).map((e) => JSON.stringify(e.params || e).slice(0, 200)).join(' | '));
 
   // 11. Cover shot: the staged DX frame — P1's projectile in flight while
   // P2 rushes in with a spin kick. A real render of the game's own code.

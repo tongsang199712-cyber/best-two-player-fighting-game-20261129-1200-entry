@@ -250,6 +250,52 @@ export class Renderer {
       ctx.globalAlpha /= 0.9;
     }
 
+    // Demon Flame Rise (BUILD 6): the same rising arcs in orange —
+    // a thicker column of fire around the climbing fist, matching
+    // the wider flame trail the rise now drags behind it.
+    if (atk && atk.kind === 'flamedp' && atk.frame >= ATTACKS.flamedp.startup - 2) {
+      ctx.globalAlpha *= 0.9;
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 3; i++) {
+        ctx.strokeStyle = i === 1 ? '#ffc46b' : '#ff7a1a';
+        ctx.lineWidth = i === 1 ? 5 : 8;
+        ctx.beginPath();
+        ctx.arc(24, shoulderY - 26, 36 + i * 16, -1.0 + i * 0.38 + atk.frame * 0.06, 0.55 + i * 0.38 + atk.frame * 0.06);
+        ctx.stroke();
+      }
+      ctx.globalAlpha /= 0.9;
+    }
+
+    // Wild Flame Chain (BUILD 6): the rekka fist is wreathed in an
+    // ERUPTION of fire — a fan of flame tongues bursting forward and
+    // up from the striking fist, as wide and tall as the hitbox the
+    // chain now carries (the '02 burst: seen and felt at mid range).
+    if (atk && atk.kind.startsWith('chainF') && atk.frame >= ATTACKS[atk.kind].startup - 1 &&
+        atk.frame < ATTACKS[atk.kind].startup + ATTACKS[atk.kind].active + 3) {
+      const ext = this.attackExtend(atk);
+      const gx = 26 + ext * 0.75;
+      const gy = shoulderY - 2;
+      ctx.save();
+      ctx.globalAlpha *= 0.92;
+      const gg = ctx.createRadialGradient(gx, gy, 2, gx, gy, 62);
+      gg.addColorStop(0, '#ffffff');
+      gg.addColorStop(0.3, '#ffc46b');
+      gg.addColorStop(0.65, '#ff7a1a');
+      gg.addColorStop(1, 'rgba(255,61,0,0)');
+      ctx.fillStyle = gg;
+      ctx.beginPath();
+      ctx.ellipse(gx, gy, 58, 44, 0, 0, Math.PI * 2);
+      ctx.fill();
+      for (let i = -2; i <= 2; i++) {
+        const th = 40 + Math.sin(this.time / 2.6 + i * 1.8 + atk.frame) * 9;
+        ctx.fillStyle = i % 2 === 0 ? '#ff3d00' : '#ff7a1a';
+        ctx.beginPath();
+        ctx.ellipse(gx + 16 + i * 13, gy - th / 2 + 12, 8, th / 2, 0.42, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
     // Spin kick: whirlwind arcs around the extended leg.
     if (atk && atk.kind === 'spin' && atk.frame >= ATTACKS.spin.startup) {
       ctx.strokeStyle = d.accent;
@@ -672,30 +718,61 @@ export class Renderer {
         // Enshin's dark harrow: a straight orange-red flame FRONT racing
         // along the floor — taller tongues than Genya's violet crawl,
         // all leaning into the run, white-hot at the leading edge.
+        // BUILD 6: grown a full size — the visible front now spans
+        // ~110px wide and ~95px tall, matching the r-30 hitbox.
         ctx.save();
         ctx.translate(pr.x, GROUND_Y);
         const dir = Math.sign(pr.vx) || 1;
-        const flick = Math.sin(this.time / 2.6 + pr.x * 0.06) * 5;
-        const gg = ctx.createRadialGradient(dir * 10, -16, 2, 0, -16, 52);
+        const flick = Math.sin(this.time / 2.6 + pr.x * 0.06) * 6;
+        const gg = ctx.createRadialGradient(dir * 12, -20, 2, 0, -20, 70);
         gg.addColorStop(0, '#ffffff');
         gg.addColorStop(0.3, '#ffc46b');
         gg.addColorStop(0.65, '#ff7a1a');
         gg.addColorStop(1, 'rgba(255,61,0,0)');
         ctx.fillStyle = gg;
         ctx.beginPath();
-        ctx.ellipse(0, -16, 40, 30 + flick, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, -20, 54, 44 + flick, 0, 0, Math.PI * 2);
         ctx.fill();
         for (let i = -2; i <= 2; i++) {
-          const th = 34 + Math.sin(this.time / 3.4 + i * 1.9) * 10 + (i === 2 ? 8 : 0);
+          const th = 50 + Math.sin(this.time / 3.4 + i * 1.9) * 13 + (i === 2 ? 10 : 0);
           ctx.fillStyle = i % 2 === 0 ? '#ff3d00' : '#ff7a1a';
           ctx.beginPath();
-          ctx.ellipse(i * 12 + dir * 7, -th / 2, 7, th / 2, dir * 0.38, 0, Math.PI * 2);
+          ctx.ellipse(i * 16 + dir * 9, -th / 2, 9.5, th / 2, dir * 0.38, 0, Math.PI * 2);
           ctx.fill();
         }
         ctx.fillStyle = '#fff3c4';
         ctx.beginPath();
-        ctx.ellipse(dir * 16, -12, 13, 8, 0, 0, Math.PI * 2);
+        ctx.ellipse(dir * 22, -15, 17, 11, 0, 0, Math.PI * 2);
         ctx.fill();
+        ctx.restore();
+        continue;
+      }
+      if (pr.kind === 'splash') {
+        // The Crimson Lotus landing splash: a low, wide fan of flame
+        // bursting across the floor where the diving kick came down,
+        // fading over its short life. Drawn ~150px wide — the r-70
+        // hitbox it carries.
+        ctx.save();
+        ctx.translate(pr.x, GROUND_Y);
+        const fade = Math.min(1, pr.life / 6);
+        ctx.globalAlpha = fade;
+        const flick = Math.sin(this.time / 2.2 + pr.x * 0.05) * 5;
+        const gg = ctx.createRadialGradient(0, -12, 2, 0, -12, 76);
+        gg.addColorStop(0, '#ffffff');
+        gg.addColorStop(0.3, '#ffc46b');
+        gg.addColorStop(0.65, '#ff7a1a');
+        gg.addColorStop(1, 'rgba(255,61,0,0)');
+        ctx.fillStyle = gg;
+        ctx.beginPath();
+        ctx.ellipse(0, -12, 74, 30 + flick, 0, 0, Math.PI * 2);
+        ctx.fill();
+        for (let i = -3; i <= 3; i++) {
+          const th = 30 + Math.sin(this.time / 3 + i * 1.7) * 9;
+          ctx.fillStyle = i % 2 === 0 ? '#ff3d00' : '#ff7a1a';
+          ctx.beginPath();
+          ctx.ellipse(i * 17, -th / 2, 8, th / 2, i * 0.09, 0, Math.PI * 2);
+          ctx.fill();
+        }
         ctx.restore();
         continue;
       }
@@ -766,7 +843,7 @@ export class Renderer {
         ctx.fillStyle = grad;
         ctx.fillRect(pr.x - w, GROUND_Y - pr.boxH, w * 2, pr.boxH);
         ctx.fillStyle = 'rgba(255,255,255,0.75)';
-        ctx.fillRect(pr.x - 7 + wob * 0.3, GROUND_Y - pr.boxH + 16, 14, pr.boxH - 16);
+        ctx.fillRect(pr.x - 10 + wob * 0.3, GROUND_Y - pr.boxH + 16, 20, pr.boxH - 16);
         ctx.restore();
         continue;
       }

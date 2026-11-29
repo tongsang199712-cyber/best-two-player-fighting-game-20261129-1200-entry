@@ -32,7 +32,25 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyM') sound.toggleMute();
   if (['Enter', 'Space', 'KeyJ', 'KeyC'].includes(e.code)) sound.unlock();
 });
-canvas.addEventListener('pointerdown', () => sound.unlock());
+// BUILD 6: mouse support for the menus (match-end results, pause) —
+// hover highlights, clicks activate. Coordinates are mapped from the
+// displayed canvas into the game's 1280x720 view space.
+function toViewCoords(e) {
+  const r = canvas.getBoundingClientRect();
+  return {
+    x: (e.clientX - r.left) * (VIEW_W / r.width),
+    y: (e.clientY - r.top) * (VIEW_H / r.height),
+  };
+}
+canvas.addEventListener('pointermove', (e) => {
+  const p = toViewCoords(e);
+  game.handlePointer(p.x, p.y, false);
+});
+canvas.addEventListener('pointerdown', (e) => {
+  sound.unlock();
+  const p = toViewCoords(e);
+  game.handlePointer(p.x, p.y, true);
+});
 
 // Deterministic staging for screenshots: ?shot=title|select|fight|clash|ko
 function stageShot(shot) {
