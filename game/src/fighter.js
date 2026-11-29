@@ -38,7 +38,7 @@ const DOWN_FRAMES = 52;
 const GETUP_FRAMES = 16;
 
 const DRAGON_LIKE = ['dragon', 'flamedp', 'swallow', 'clawrise'];
-const CAST_KINDS = ['fireball', 'groundflame', 'super', 'pillarCast'];
+const CAST_KINDS = ['fireball', 'groundflame', 'flamewave', 'super', 'pillarCast'];
 const DASH_SLASH = { iaidash: 16.5, phantom: 13.5 };
 const DASH_CINE = ['dashgrab', 'superrave', 'supercut'];
 export const SUPER_KINDS = ['super', 'pillarCast', 'superrave', 'supercut'];
@@ -87,6 +87,7 @@ const CINE = {
 
 function castSound(kind) {
   if (kind === 'fireball') return 'waveCast';
+  if (kind === 'flamewave') return 'flameCast';
   if (kind === 'groundflame' || kind === 'clawrise') return 'purpleCast';
   if (kind === 'flamedp' || kind === 'flykick' || kind.startsWith('chainF')) return 'flameCast';
   if (kind.startsWith('chainC') || kind === 'dashgrab') return 'clawCast';
@@ -143,9 +144,27 @@ export class Fighter {
   }
 
   // True while Yukishiro's phantom advance slips through projectiles.
-  phasing() {
+  // BUILD 5: the phantom ghosts through shots flying at body height,
+  // but fire crawling along the FLOOR is ground itself — there is no
+  // slipping through a ground flame wave (Enshin's or Genya's).
+  phasing(kind) {
+    if (kind === 'groundflame' || kind === 'flamewave') return false;
     return this.attack && this.attack.kind === 'phantom' &&
       this.attack.frame < ATTACKS.phantom.startup + ATTACKS.phantom.active + 8;
+  }
+
+  // BUILD 5: Genya's afterimage dashes (Nightrunner Seize, Yaksha
+  // Rave) are phantoms in motion — projectiles pass through the
+  // afterimages while he is actually dashing. Strikes still hit him;
+  // this is his designed way in against wave zoners, and BUILD 5's
+  // new ground wave had quietly taken it away (the CPU balance gate
+  // caught his counter-share vs Enshin collapsing).
+  dashSlip() {
+    if (!this.attack) return false;
+    const k = this.attack.kind;
+    if (k !== 'dashgrab' && k !== 'superrave') return false;
+    const a = ATTACKS[k];
+    return this.attack.frame < a.startup + a.active;
   }
 
   // Afterimage trails burn during Genya's dashes and Yukishiro's
@@ -170,7 +189,7 @@ export class Fighter {
     if (this.def.fastNormals && NORMAL_KINDS.includes(k)) {
       d.startup = Math.max(2, d.startup - this.def.fastNormals);
     }
-    if (k === 'fireball' || k === 'groundflame') d.dmg = this.def.projDmg;
+    if (k === 'fireball' || k === 'groundflame' || k === 'flamewave') d.dmg = this.def.projDmg;
     else if (DRAGON_LIKE.includes(k)) d.dmg = this.def.dpDmg;
     else if (k === 'spin') {
       const maxHits = (SPIN_TRAVEL[this.attack.strength] || SPIN_TRAVEL.L).maxHits;
@@ -614,7 +633,7 @@ export class Fighter {
           fx.sound('flameCast');
         } else {
           fx.spawnProjectile(this, k, atk.strength);
-          fx.sound(k === 'super' ? 'superFire' : 'fireball');
+          fx.sound(k === 'super' ? 'superFire' : k === 'flamewave' ? 'flameCast' : 'fireball');
         }
         if (k === 'super') fx.shake(7);
       }

@@ -83,6 +83,18 @@ export class Game {
       });
       return;
     }
+    if (kind === 'flamewave') {
+      // BUILD 5: Enshin's dark harrow — an orange-red flame front that
+      // races along the floor. Light crawls, heavy tears (the wave
+      // artist's light/heavy speed split, on the ground).
+      const speed = strength === 'H' ? owner.def.projSpeedH : owner.def.projSpeedL;
+      this.projectiles.push({
+        kind, owner, att, hits: 1, hitCount: 0, lastHitAt: -99,
+        x: owner.x + owner.facing * 58, y: GROUND_Y - 24,
+        vx: owner.facing * speed, r: 23, life: 170, spin: Math.random() * 6,
+      });
+      return;
+    }
     const isSuper = kind === 'super';
     const speed = isSuper ? 8.4
       : (strength === 'H' ? owner.def.projSpeedH : owner.def.projSpeedL);
@@ -541,6 +553,15 @@ export class Game {
       pr.x += pr.vx;
       pr.y += pr.vy || 0; // sword-ki arcs rise (Swallow Return)
       pr.spin += 0.35;
+      // BUILD 5: the dark harrow sheds licking flame as it runs.
+      if (pr.kind === 'flamewave') {
+        this.particles.push({
+          kind: 'spark', x: pr.x + (Math.random() - 0.5) * 34, y: GROUND_Y - 6 - Math.random() * 20,
+          color: ['#ff7a1a', '#ffc46b', '#ff3d00'][Math.floor(Math.random() * 3)],
+          vx: -pr.vx * 0.1 + (Math.random() - 0.5), vy: -1.6 - Math.random() * 1.8,
+          life: 10 + Math.random() * 6, maxLife: 16, size: 2.5,
+        });
+      }
       // Trail sparks.
       if (Math.random() < 0.7) {
         this.particles.push({
@@ -590,7 +611,8 @@ export class Game {
           }
         }
         const body = foe.bodyBox();
-        const hit = !dead && !(foe.phasing && foe.phasing()) &&
+        const hit = !dead && !(foe.phasing && foe.phasing(pr.kind)) &&
+          !(foe.dashSlip && foe.dashSlip()) &&
           foe.state !== 'down' && foe.state !== 'getup' &&
           pr.x + pr.r > body.x && pr.x - pr.r < body.x + body.w &&
           pr.y + pr.r > body.y && pr.y - pr.r < body.y + body.h;
@@ -601,8 +623,9 @@ export class Game {
             pr.lastHitAt = this.time;
             this.spawnSparks(pr.x, pr.y, pr.owner.def.light, pr.kind === 'super' ? 22 : 14);
             if (pr.kind === 'groundflame') this.spawnBurst(pr.x, pr.y, 'claw', false);
+            if (pr.kind === 'flamewave') this.spawnBurst(pr.x, pr.y, 'flame', false);
             this.shake = Math.max(this.shake, pr.kind === 'super' ? 7 : 4);
-            this.sound[pr.kind === 'groundflame' ? 'flameHit' : pr.kind === 'super' ? 'burst' : 'punch']();
+            this.sound[pr.kind === 'groundflame' || pr.kind === 'flamewave' ? 'flameHit' : pr.kind === 'super' ? 'burst' : 'punch']();
             if (pr.hitCount >= (pr.hits || 1)) dead = true;
           } else if (foe.invulnT > 0) {
             dead = true; // the uppercut bats the shot away

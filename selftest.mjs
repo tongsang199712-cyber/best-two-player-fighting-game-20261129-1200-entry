@@ -380,7 +380,7 @@ try {
   // through the real trySpecials path; supers must fire the freeze.
   const ROSTER = {
     sosuke: { qcfP: 'fireball', dpP: 'dragon', qcbK: 'spin', superKind: 'super' },
-    enshin: { qcfP: 'chainF1', dpP: 'flamedp', qcbK: 'flykick', superKind: 'pillarCast' },
+    enshin: { qcfP: 'flamewave', dpP: 'flamedp', qcbK: 'flykick', qcbP: 'chainF1', superKind: 'pillarCast' },
     genya: { qcfP: 'groundflame', dpP: 'clawrise', qcbP: 'chainC1', qcfK: 'dashgrab', superKind: 'superrave' },
     yukishiro: { qcfP: 'iaidash', dpP: 'swallow', qcbK: 'phantom', qcbP: 'snow', superKind: 'supercut' },
   };
@@ -436,7 +436,10 @@ try {
   // punch, a late rekka re-press).
   await freshMatch('enshin', 'sosuke', 420, 900);
   { const wp = watchKinds(1800); await qcfKeysB4(170, 90); await tap(ws, 'KeyJ', 'j'); await releaseP1Dirs(); const seen = await wp;
-    check('B4 enshin QCF+P at human (slow) speed -> flame chain', seen.includes('chainF1'), JSON.stringify(seen)); }
+    check('B5 enshin QCF+P at human (slow) speed -> dark flame wave (was the rekka in B4)', seen.includes('flamewave'), JSON.stringify(seen)); }
+  await freshMatch('enshin', 'sosuke', 420, 900);
+  { const wp = watchKinds(1800); await qcbKeysB4(170, 90); await tap(ws, 'KeyJ', 'j'); await releaseP1Dirs(); const seen = await wp;
+    check('B5 enshin QCB+P at human (slow) speed -> flame chain (rekka moved, feel intact)', seen.includes('chainF1'), JSON.stringify(seen)); }
   await freshMatch('enshin', 'sosuke', 420, 900);
   { const wp = watchKinds(1800); await key(ws, 'keyDown', 'KeyD', 'd'); await sleep(110); await key(ws, 'keyDown', 'KeyS', 's'); await sleep(130); await tap(ws, 'KeyJ', 'j'); await releaseP1Dirs(); const seen = await wp;
     check('B4 enshin DP+P keyboard ROLL (hold F, roll to DF) -> flame rise', seen.includes('flamedp'), JSON.stringify(seen)); }
@@ -444,10 +447,61 @@ try {
   { const wp = watchKinds(1800); await qcbKeysB4(170, 90); await tap(ws, 'KeyK', 'k'); await releaseP1Dirs(); const seen = await wp;
     check('B4 enshin QCB+K at human (slow) speed -> crimson lotus', seen.includes('flykick'), JSON.stringify(seen)); }
   await freshMatch('enshin', 'sosuke', 420, 560);
-  { const wp = watchKinds(2600); await qcfKeysB4(95, 55); await tap(ws, 'KeyJ', 'j'); await releaseP1Dirs();
+  { const wp = watchKinds(2600); await qcbKeysB4(95, 55); await tap(ws, 'KeyJ', 'j'); await releaseP1Dirs();
     await poll(`window.__game.p1.attack && window.__game.p1.attack.kind === 'chainF1'`, 1200);
     await sleep(300); await tap(ws, 'KeyJ', 'j'); await sleep(280); await tap(ws, 'KeyJ', 'j'); const seen = await wp;
-    check('B4 enshin rekka chains on a LATE re-press (input buffer)', seen.includes('chainF2') && seen.includes('chainF3'), JSON.stringify(seen)); }
+    check('B5 enshin rekka (on QCB+P now) chains on a LATE re-press (input buffer)', seen.includes('chainF2') && seen.includes('chainF3'), JSON.stringify(seen)); }
+
+  // B5-1. The dark flame wave itself, with REAL keys at long range:
+  // the light wave crawls, the heavy wave tears, both visibly cross
+  // the stage (the BUILD 4 complaint: QCF+P at range was an empty
+  // punch swinging at air).
+  const castWaveB5 = async (heavy) => {
+    await freshMatch('enshin', 'sosuke', 300, 1150);
+    await qcfKeysB4(95, 55);
+    await tap(ws, heavy ? 'KeyU' : 'KeyJ', heavy ? 'u' : 'j');
+    await releaseP1Dirs();
+    let w0 = null;
+    { const t0 = Date.now();
+      while (Date.now() - t0 < 1500 && !w0) {
+        const s = await evalJs(ws, `(() => { const p = window.__game.projectiles.find((q) => q.kind === 'flamewave'); return p ? { x: Math.round(p.x), vx: Math.round(p.vx * 10) / 10 } : null; })()`);
+        if (s) w0 = s; else await sleep(20);
+      } }
+    let maxX = w0 ? w0.x : 0;
+    { const t0 = Date.now();
+      while (Date.now() - t0 < 1700) {
+        const s = await evalJs(ws, `(() => { const p = window.__game.projectiles.find((q) => q.kind === 'flamewave'); return p ? Math.round(p.x) : null; })()`);
+        if (s === null) break;
+        if (s > maxX) maxX = s;
+        await sleep(20);
+      } }
+    return { w0, travel: w0 ? maxX - w0.x : 0 };
+  };
+  const waveL = await castWaveB5(false);
+  check('B5 enshin QCF+LP (real keys, long range) sends a ground flame wave >= 300px', !!waveL.w0 && waveL.travel >= 300, JSON.stringify(waveL));
+  const waveH = await castWaveB5(true);
+  check('B5 enshin QCF+HP wave flies FASTER than the light wave', !!waveH.w0 && !!waveL.w0 && Math.abs(waveH.w0.vx) > Math.abs(waveL.w0.vx), `L vx=${waveL.w0?.vx} H vx=${waveH.w0?.vx}`);
+
+  // B5-2. The flame wave is an ordinary shot: a weapon strike swats
+  // it (regression guard for the BUILD 4 swat law). It crawls on the
+  // floor, so the swat is a CROUCHING cut — a standing slash passes
+  // over it (checked: the standing box spans y 454-502, the wave
+  // y 575-621; the crouch cut spans 548-590 and connects).
+  await freshMatch('yukishiro', 'enshin', 560, 320);
+  await evalJs(ws, `window.__game.p2.startAttack('flamewave');`);
+  await key(ws, 'keyDown', 'KeyS', 's');
+  { let triggered = false;
+    const t0 = Date.now();
+    while (Date.now() - t0 < 2600) {
+      const s = await evalJs(ws, `(() => { const g = window.__game; const p = g.projectiles.find((q) => q.kind === 'flamewave'); return { x: p ? Math.round(p.x) : null, hp: g.p1.hp }; })()`);
+      if (!triggered && s.x !== null && s.x >= 385) { await tap(ws, 'KeyJ', 'j', 50); triggered = true; }
+      if (triggered && s.x === null) break;
+      if (s.hp < 93) break;
+      await sleep(16);
+    } }
+  await key(ws, 'keyUp', 'KeyS', 's');
+  const waveSwat = await evalJs(ws, `(() => { const g = window.__game; return { hp: g.p1.hp, n: g.projectiles.length }; })()`);
+  check('B5 the dark flame wave can be swatted away by a crouching sword cut', waveSwat.hp === 93 && waveSwat.n === 0, JSON.stringify(waveSwat));
 
   // B4-2. Yaksha Rise wears violet flame; the Nightrunner Seize ends
   // by shoving the foe flying while Genya steps in.
@@ -610,6 +664,7 @@ try {
   await auditFront('sosuke', 'spin', 'sosuke cyclone kick');
   await auditFront('sosuke', 'super', 'sosuke vacuum barrage');
   await auditFront('enshin', 'hp', 'enshin heavy punch');
+  await auditFront('enshin', 'flamewave', 'B5 enshin dark flame wave');
   await auditFront('enshin', 'chainF1', 'enshin flame chain');
   await auditFront('enshin', 'flamedp', 'enshin flame rise', 130);
   await auditFront('enshin', 'flykick', 'enshin crimson lotus');
@@ -722,6 +777,7 @@ try {
   await punishCase('enshin', 'flykick', 'block', 130, 0, 0, 'crimson lotus blocked -> punish the landing');
   await punishCase('enshin', 'pillarCast', 'block', 130, 0, 0, 'pillar cast blocked -> punish the cast', true);
   await punishCase('genya', 'groundflame', 'block', 130, 0, 0, 'dark flame blocked point-blank -> punish', true);
+  await punishCase('enshin', 'flamewave', 'block', 130, 0, 0, 'B5 dark flame wave blocked point-blank -> punish the cast', true);
   await punishCase('genya', 'chainC1', 'wait', 220, 9, 0, 'nightbloom 1 whiffed -> punish');
   await punishCase('genya', 'chainC3', 'wait', 230, 11, 0, 'nightbloom 3 whiffed -> punish');
   await punishCase('genya', 'clawrise', 'wait', 230, 16, 0, 'yaksha rise whiffed -> heavy punish');

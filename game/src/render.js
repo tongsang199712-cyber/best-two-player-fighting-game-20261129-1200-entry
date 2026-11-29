@@ -430,8 +430,8 @@ export class Renderer {
         ctx.arc(30 + ext, shoulderY + 4, atk.kind === 'super' ? 26 : 16, 0, Math.PI * 2);
         ctx.fill();
       }
-    } else if (atk && atk.kind === 'groundflame') {
-      // One palm pressed low, driving the violet fire along the floor.
+    } else if (atk && (atk.kind === 'groundflame' || atk.kind === 'flamewave')) {
+      // One palm pressed low, driving the fire along the floor.
       const ext = this.attackExtend(atk);
       ctx.beginPath();
       ctx.moveTo(4, shoulderY + 6);
@@ -668,6 +668,37 @@ export class Renderer {
     const ctx = this.ctx;
     for (const pr of game.projectiles) {
       const d = pr.owner.def;
+      if (pr.kind === 'flamewave') {
+        // Enshin's dark harrow: a straight orange-red flame FRONT racing
+        // along the floor — taller tongues than Genya's violet crawl,
+        // all leaning into the run, white-hot at the leading edge.
+        ctx.save();
+        ctx.translate(pr.x, GROUND_Y);
+        const dir = Math.sign(pr.vx) || 1;
+        const flick = Math.sin(this.time / 2.6 + pr.x * 0.06) * 5;
+        const gg = ctx.createRadialGradient(dir * 10, -16, 2, 0, -16, 52);
+        gg.addColorStop(0, '#ffffff');
+        gg.addColorStop(0.3, '#ffc46b');
+        gg.addColorStop(0.65, '#ff7a1a');
+        gg.addColorStop(1, 'rgba(255,61,0,0)');
+        ctx.fillStyle = gg;
+        ctx.beginPath();
+        ctx.ellipse(0, -16, 40, 30 + flick, 0, 0, Math.PI * 2);
+        ctx.fill();
+        for (let i = -2; i <= 2; i++) {
+          const th = 34 + Math.sin(this.time / 3.4 + i * 1.9) * 10 + (i === 2 ? 8 : 0);
+          ctx.fillStyle = i % 2 === 0 ? '#ff3d00' : '#ff7a1a';
+          ctx.beginPath();
+          ctx.ellipse(i * 12 + dir * 7, -th / 2, 7, th / 2, dir * 0.38, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = '#fff3c4';
+        ctx.beginPath();
+        ctx.ellipse(dir * 16, -12, 13, 8, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        continue;
+      }
       if (pr.kind === 'groundflame') {
         // Violet fire crawling along the floor.
         ctx.save();

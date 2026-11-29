@@ -11,7 +11,7 @@
 | Fighter | Archetype | Arts | Super |
 |---|---|---|---|
 | **苍介 SOSUKE** | All-round karateka in a white gi | Hado Surge (wave, L slow / H fast) · Skybreaker (invincible rising fist) · Cyclone Kick (airborne rush — the whole body travels, L ~300px / H ~480px, multi-hit) | Vacuum Hado Surge — giant 3-hit wave |
-| **炎真 ENSHIN** | Flame-fist prodigy, fastest hands | Wild Flame Chain (3-stage rekka, press P to chase) · Demon Flame Rise · Crimson Lotus Kick (diving overhead) | Serpent Flame Pillar — fire erupts at the foe, 4 hits |
+| **炎真 ENSHIN** | Flame-fist prodigy, fastest hands | Wild Dark Wave (flame racing along the ground — light slow, heavy fast) · Wild Flame Chain (3-stage rekka on ↓←+P, press P to chase) · Demon Flame Rise · Crimson Lotus Kick (diving overhead) | Serpent Flame Pillar — a chain of flame pillars erupts across the stage |
 | **玄夜 GENYA** | Violet-flame claw phantom | Dark Flame Wave (ground-crawling fire) · Nightbloom Claws (3-stage claw rekka) · Nightrunner Seize (afterimage dash grab) · Yaksha Rise | Yaksha Rave — dash-in claw frenzy, violet burst |
 | **雪代 YUKISHIRO** | Frail iaido swordsman, the only weapon | Iai: Crescent Moon (longest reach) · Swallow Return (anti-air arc) · Phantom Advance (afterimage dash, slips through shots) · Fine Snow Slashes (5 cuts) | Swallow Requiem — dash-in aerial requiem |
 

@@ -1,10 +1,11 @@
-// Neon Clash DX — BUILD 4 configuration: arena, fighters, frame data.
+// Neon Clash DX — BUILD 5 configuration: arena, fighters, frame data.
 //
 // Four original fighters, each an homage to a classic arcade archetype
 // with its own identity, move set and super — no names, art or assets
 // from any existing game:
 //   SOSUKE    — the all-round karateka: wave, rising fist, cyclone kick.
-//   ENSHIN    — the flame prodigy: three-stage rekka chains, diving kick.
+//   ENSHIN    — the flame prodigy: a ground-racing dark flame wave,
+//               three-stage rekka chains, diving kick.
 //   GENYA     — the violet claw: ground flame, claw rekka, dash grab.
 //   YUKISHIRO — the frail iaido swordsman: the roster's only weapon, the
 //               longest reach, dash slashes and afterimage advances.
@@ -23,7 +24,7 @@ export const ARENA_RIGHT = VIEW_W - 60;
 export const ROUND_TIME = 60;
 export const ROUNDS_TO_WIN = 2;
 export const GRAVITY = 0.8;
-export const BUILD = 'BUILD 4 · NEON CLASH DX';
+export const BUILD = 'BUILD 5 · NEON CLASH DX';
 
 // Move slots resolve through each fighter's `slots`: the same motions
 // (quarter-circle forward + punch, dragon-punch motion + punch,
@@ -67,11 +68,12 @@ export const FIGHTERS = [
     weapon: 'flame',
     bulk: 0.95, speed: 4.9, backMul: 0.72, jump: 15.0,
     punchRange: 100, kickRange: 138, dmgMul: 0.95, maxHp: 95,
-    dpDmg: 13,
-    slots: { qcfP: 'chainF1', dpP: 'flamedp', qcbK: 'flykick', qcbP: null, qcfK: null, superKind: 'pillarCast' },
-    moves: { qcfP: 'WILD FLAME CHAIN', dpP: 'DEMON FLAME RISE', qcbK: 'CRIMSON LOTUS KICK', superKind: 'SERPENT FLAME PILLAR' },
+    projSpeedL: 6.0, projSpeedH: 9.8, projDmg: 9, dpDmg: 13,
+    slots: { qcfP: 'flamewave', dpP: 'flamedp', qcbK: 'flykick', qcbP: 'chainF1', qcfK: null, superKind: 'pillarCast' },
+    moves: { qcfP: 'WILD DARK WAVE', qcbP: 'WILD FLAME CHAIN', dpP: 'DEMON FLAME RISE', qcbK: 'CRIMSON LOTUS KICK', superKind: 'SERPENT FLAME PILLAR' },
     movesList: [
-      { motion: '↓→ + P, then P, P', name: 'WILD FLAME CHAIN', note: 'three-stage rekka — press P to chase' },
+      { motion: '↓→ + P', name: 'WILD DARK WAVE', note: 'a flame that races along the ground — light slow, heavy fast' },
+      { motion: '↓← + P, then P, P', name: 'WILD FLAME CHAIN', note: 'three-stage rekka — press P to chase' },
       { motion: '→↓→ + P', name: 'DEMON FLAME RISE', note: 'flaming uppercut, huge damage' },
       { motion: '↓← + K', name: 'CRIMSON LOTUS KICK', note: 'diving overhead kick, crosses up' },
       { motion: '↓→ + HP · full meter', name: 'SERPENT FLAME PILLAR', note: 'a chain of flame pillars erupts across the stage, one after another' },
@@ -170,7 +172,11 @@ export const ATTACKS = {
   dragon:   { startup: 5,  active: 12, recovery: 14, dmg: 0, hitstun: 22, blockstun: 12, kb: 6, launch: -12.5, level: 'mid', hard: true, hitstop: 7, chip: 2, invuln: 7, landLag: 10, riseVy: -14.2, riseVx: 2.3, weapon: 'fist' },
   spin:     { startup: 8,  active: 60, recovery: 26, dmg: 0, hitstun: 13, blockstun: 9, kb: 5, launch: 0, level: 'mid', hard: false, hitstop: 5, chip: 1, weapon: 'fist' },
   super:    { startup: 16, active: 1, recovery: 56, dmg: 6, hitstun: 20, blockstun: 12, kb: 8, launch: -5, level: 'mid', hard: true, hitstop: 9, chip: 2, weapon: 'fist' },
-  // Enshin — flame rekka / flame rise / diving kick / pillar cast.
+  // Enshin — dark flame wave / flame rekka / flame rise / diving kick / pillar cast.
+  // BUILD 5: QCF+P is the signature ground flame wave (a harrow of fire
+  // crawling along the floor, light slow / heavy fast); the rekka moved
+  // to QCB+P with its BUILD 4 input feel untouched.
+  flamewave: { startup: 13, active: 1, recovery: 25, dmg: 0, hitstun: 14, blockstun: 9, kb: 5, launch: 0, level: 'mid', hard: false, hitstop: 4, chip: 1, weapon: 'flame' },
   chainF1: { startup: 7, active: 3, recovery: 17, dmg: 7, hitstun: 13, blockstun: 8, kb: 3, launch: 0, level: 'mid', hard: false, hitstop: 4, chip: 0, step: 5.5, weapon: 'flame' },
   chainF2: { startup: 6, active: 3, recovery: 17, dmg: 7, hitstun: 13, blockstun: 8, kb: 3, launch: 0, level: 'mid', hard: false, hitstop: 4, chip: 0, step: 5.0, weapon: 'flame' },
   chainF3: { startup: 8, active: 4, recovery: 21, dmg: 9, hitstun: 18, blockstun: 10, kb: 6, launch: -7, level: 'mid', hard: true, hitstop: 6, chip: 1, step: 4.0, weapon: 'flame' },
