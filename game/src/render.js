@@ -1,7 +1,8 @@
-// Neon Clash — all drawing: the rooftop arena, the fighters, the HUD,
-// particles and announcements. Canvas 2D, no image assets.
+// Neon Clash DX — all drawing: the neon dojo street arena, the fighters
+// (with a full pose set for every move), projectiles, the HUD, particles
+// and announcements. Canvas 2D, no image assets — everything is code.
 
-import { GROUND_Y, VIEW_H, VIEW_W } from './config.js';
+import { ATTACKS, GROUND_Y, VIEW_H, VIEW_W } from './config.js';
 
 // Precomputed skyline so the city is stable frame to frame.
 const BUILDINGS = [];
@@ -78,7 +79,7 @@ export class Renderer {
       ctx.fill();
     }
 
-    // Skyline.
+    // Skyline behind the dojo.
     for (const b of BUILDINGS) {
       ctx.fillStyle = '#241636';
       ctx.fillRect(b.x, GROUND_Y - b.h, b.w, b.h);
@@ -99,26 +100,67 @@ export class Renderer {
       }
     }
 
-    // Rooftop floor with perspective seams and a wet sheen.
+    // The dojo front: two posts, a hanging sign and paper lanterns.
+    ctx.fillStyle = '#3a2418';
+    ctx.fillRect(86, GROUND_Y - 300, 26, 300);
+    ctx.fillRect(VIEW_W - 112, GROUND_Y - 300, 26, 300);
+    ctx.fillStyle = '#4a2e1e';
+    ctx.fillRect(60, GROUND_Y - 316, VIEW_W - 120, 22);
+    // Sign board.
+    ctx.save();
+    ctx.fillStyle = '#1d1226';
+    roundRect(ctx, 490, 128, 300, 74, 10);
+    ctx.fill();
+    ctx.strokeStyle = '#ffb347';
+    ctx.lineWidth = 3;
+    roundRect(ctx, 490, 128, 300, 74, 10);
+    ctx.stroke();
+    ctx.font = 'bold 40px "Arial Black", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.shadowColor = '#ff2e88';
+    ctx.shadowBlur = 16;
+    ctx.fillStyle = '#ffd23e';
+    ctx.fillText('NEON DOJO', 640, 180);
+    ctx.restore();
+    // Lanterns swaying from the beam.
+    for (const lx of [170, 1110]) {
+      const sway = Math.sin(t / 40 + lx) * 4;
+      ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(lx, GROUND_Y - 294); ctx.lineTo(lx + sway, GROUND_Y - 252); ctx.stroke();
+      const glow = ctx.createRadialGradient(lx + sway, GROUND_Y - 226, 4, lx + sway, GROUND_Y - 226, 56);
+      glow.addColorStop(0, 'rgba(255,170,80,0.5)');
+      glow.addColorStop(1, 'rgba(255,170,80,0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(lx + sway - 56, GROUND_Y - 282, 112, 112);
+      ctx.fillStyle = '#ffca7a';
+      ctx.beginPath();
+      ctx.ellipse(lx + sway, GROUND_Y - 226, 17, 24, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#a11f0e';
+      ctx.fillRect(lx + sway - 17, GROUND_Y - 232, 34, 4);
+      ctx.fillRect(lx + sway - 17, GROUND_Y - 218, 34, 4);
+    }
+
+    // Wooden dojo floor: planks with grain and a warm sheen.
     const floor = ctx.createLinearGradient(0, GROUND_Y, 0, VIEW_H);
-    floor.addColorStop(0, '#3a2f52');
-    floor.addColorStop(0.25, '#2c2340');
-    floor.addColorStop(1, '#171226');
+    floor.addColorStop(0, '#5a4030');
+    floor.addColorStop(0.3, '#463122');
+    floor.addColorStop(1, '#241811');
     ctx.fillStyle = floor;
     ctx.fillRect(0, GROUND_Y, VIEW_W, VIEW_H - GROUND_Y);
-    ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+    ctx.strokeStyle = 'rgba(0,0,0,0.35)';
     ctx.lineWidth = 2;
-    for (let i = 0; i < 7; i++) {
-      const x = 640 + (i - 3) * 190;
-      ctx.beginPath();
-      ctx.moveTo(640 + (i - 3) * 26, GROUND_Y);
-      ctx.lineTo(x, VIEW_H);
-      ctx.stroke();
+    for (let i = 0; i < 5; i++) {
+      const y = GROUND_Y + 12 + i * 20;
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(VIEW_W, y); ctx.stroke();
     }
-    ctx.strokeStyle = 'rgba(255,255,255,0.06)';
-    ctx.beginPath(); ctx.moveTo(0, GROUND_Y + 34); ctx.lineTo(VIEW_W, GROUND_Y + 34); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(0, GROUND_Y + 66); ctx.lineTo(VIEW_W, GROUND_Y + 66); ctx.stroke();
-    // Neon edge strip.
+    ctx.strokeStyle = 'rgba(255,210,150,0.10)';
+    for (let i = 0; i < 9; i++) {
+      const x = (i * 173 + 60) % VIEW_W;
+      ctx.beginPath(); ctx.moveTo(x, GROUND_Y + 4); ctx.lineTo(x - 30, VIEW_H); ctx.stroke();
+    }
+    // Neon edge strip along the front of the floor.
     ctx.fillStyle = '#ff2e88';
     ctx.shadowColor = '#ff2e88';
     ctx.shadowBlur = 12;
@@ -135,53 +177,106 @@ export class Renderer {
     ctx.fill();
   }
 
-  // A fighter drawn from code: head, torso, limbs, gloves, boots, hair.
-  // `scaleMul` shrinks the figure for the small select-screen portraits.
+  // How far a striking limb is extended, 0..52 eased across the attack.
+  attackExtend(atk) {
+    const a = ATTACKS[atk.kind];
+    if (!a) return 0;
+    const f = atk.frame;
+    if (f < a.startup) return (f / a.startup) * 26;
+    if (f < a.startup + a.active) return 52;
+    const r = Math.min(1, (f - a.startup - a.active) / Math.max(1, a.recovery));
+    return 52 * (1 - r);
+  }
+
+  // A fighter drawn from code: head, torso, limbs, gloves, boots, hair,
+  // with a pose for every state and move. `scaleMul` shrinks the figure
+  // for the small select-screen portraits.
   drawFighter(f, scaleMul = 1) {
     const ctx = this.ctx;
     const d = f.def;
     const dir = f.facing;
+    const atk = f.attack;
     const bob = f.state === 'idle' ? Math.sin(this.time / 22) * 2 : 0;
-    const koDown = f.state === 'ko';
+    const lying = f.state === 'ko' || f.state === 'down';
     ctx.save();
     ctx.translate(f.x, f.y);
     if (f.flash > 0) {
       ctx.globalAlpha = 0.75;
       ctx.filter = 'brightness(2.2)';
     }
-    if (koDown) {
-      // Lying flat, face up.
+    if (f.invulnT > 0 && (f.state === 'getup')) {
+      ctx.globalAlpha = 0.55 + 0.3 * Math.sin(this.time / 3);
+    }
+    if (lying) {
       ctx.rotate(dir * Math.PI / 2 * 0.92);
       ctx.translate(0, 6);
-    } else if (f.state === 'jump') {
+    } else if (atk && atk.kind === 'dragon') {
+      ctx.rotate(dir * -0.42); // leaning into the rise
+    } else if (atk && atk.kind === 'spin') {
+      ctx.rotate(Math.sin(atk.frame * 0.9) * 0.16);
+    } else if (f.state === 'jump' || (atk && atk.air)) {
       ctx.rotate(dir * -0.08);
     } else if (f.state === 'hit') {
       ctx.rotate(dir * -0.14);
-    } else if (f.state === 'crouch' || f.state === 'block-stand') {
+    } else if (f.state === 'win') {
+      ctx.translate(0, -Math.abs(Math.sin(this.time / 9)) * 7);
+    } else if (f.crouching || f.state === 'getup') {
       ctx.scale(1, 0.82);
     }
     const s = d.bulk * 1.5 * scaleMul;
     ctx.scale(dir * s, s);
     const legSwing = f.state === 'walk' ? Math.sin(f.walkPhase) * 16 : 0;
-    const crouchY = f.state === 'crouch' ? 14 : 0;
+    const crouchY = f.crouching ? 14 : 0;
     const hipY = -72 + bob + crouchY * 0.4;
     const shoulderY = -108 + bob + crouchY * 0.3;
 
-    // Back leg / arm first.
+    // Spin kick: whirlwind arcs around the extended leg.
+    if (atk && atk.kind === 'spin' && atk.frame >= ATTACKS.spin.startup) {
+      ctx.strokeStyle = d.accent;
+      ctx.globalAlpha *= 0.75;
+      ctx.lineWidth = 5;
+      for (let i = 0; i < 3; i++) {
+        ctx.beginPath();
+        ctx.arc(20, hipY - 30, 44 + i * 13, atk.frame * 0.7 + i * 2.1, atk.frame * 0.7 + i * 2.1 + 1.7);
+        ctx.stroke();
+      }
+      ctx.globalAlpha /= 0.75;
+    }
+
+    // Back leg.
     ctx.strokeStyle = d.pants;
     ctx.lineWidth = 13;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(0, hipY);
-    ctx.lineTo(-8 - legSwing * 0.5, -34 + Math.abs(legSwing) * 0.3);
-    ctx.lineTo(-14 - legSwing, -2);
+    if (atk && atk.kind === 'spin') {
+      ctx.moveTo(0, hipY);
+      ctx.lineTo(-30, hipY + 26);
+      ctx.lineTo(-44, -4);
+    } else if (atk && atk.kind === 'dragon') {
+      ctx.moveTo(0, hipY);
+      ctx.lineTo(-14, hipY + 30);
+      ctx.lineTo(-20, hipY + 52);
+    } else {
+      ctx.moveTo(0, hipY);
+      ctx.lineTo(-8 - legSwing * 0.5, -34 + Math.abs(legSwing) * 0.3);
+      ctx.lineTo(-14 - legSwing, -2);
+    }
     ctx.stroke();
     // Back arm.
     ctx.strokeStyle = d.skin;
     ctx.lineWidth = 10;
     ctx.beginPath();
-    ctx.moveTo(0, shoulderY + 4);
-    ctx.lineTo(-16, shoulderY + 26);
+    if (atk && (atk.kind === 'fireball' || atk.kind === 'super')) {
+      // Gathering energy at the hip.
+      ctx.moveTo(0, shoulderY + 4);
+      ctx.lineTo(16, shoulderY + 26);
+    } else if (f.state === 'win') {
+      ctx.moveTo(0, shoulderY + 4);
+      ctx.lineTo(-14, shoulderY - 26);
+    } else {
+      ctx.moveTo(0, shoulderY + 4);
+      ctx.lineTo(-16, shoulderY + 26);
+    }
     ctx.stroke();
 
     // Torso: jacket with a bright chest stripe.
@@ -194,7 +289,6 @@ export class Renderer {
     ctx.fill();
     ctx.fillStyle = d.accent;
     ctx.fillRect(-19, shoulderY + 12, 38, 5);
-    // Belt.
     ctx.fillStyle = '#14101f';
     ctx.fillRect(-19, hipY - 2, 38, 7);
 
@@ -204,7 +298,6 @@ export class Renderer {
     ctx.beginPath();
     ctx.arc(6, headY, 15, 0, Math.PI * 2);
     ctx.fill();
-    // Hair by style.
     ctx.fillStyle = d.main;
     if (d.hair === 'mohawk') {
       ctx.beginPath();
@@ -233,7 +326,6 @@ export class Renderer {
       ctx.beginPath();
       ctx.arc(2, headY - 12, 12, Math.PI, 0);
       ctx.fill();
-      // Ponytail trailing behind.
       ctx.strokeStyle = d.main;
       ctx.lineWidth = 8;
       ctx.beginPath();
@@ -241,7 +333,6 @@ export class Renderer {
       ctx.quadraticCurveTo(-26, headY - 4 + Math.sin(this.time / 15) * 4, -30, headY + 14);
       ctx.stroke();
     }
-    // Headband.
     ctx.fillStyle = d.accent;
     ctx.fillRect(-9, headY - 13, 30, 5);
     ctx.strokeStyle = d.accent;
@@ -250,18 +341,19 @@ export class Renderer {
     ctx.moveTo(-9, headY - 11);
     ctx.quadraticCurveTo(-24, headY - 8 + Math.sin(this.time / 12) * 3, -30, headY + 2);
     ctx.stroke();
-    // Eye.
     ctx.fillStyle = '#14101f';
     ctx.beginPath();
     ctx.arc(13, headY - 2, 2.4, 0, Math.PI * 2);
     ctx.fill();
 
-    // Front arm: punch / kick / block poses.
-    const atk = f.attack;
+    // Front arm poses.
     ctx.strokeStyle = d.skin;
     ctx.lineWidth = 11;
-    if (f.state === 'block-stand' || f.state === 'block') {
-      // Both forearms up in front of the face.
+    const glove = (gx, gy, r = 9) => {
+      ctx.fillStyle = d.main;
+      ctx.beginPath(); ctx.arc(gx, gy, r, 0, Math.PI * 2); ctx.fill();
+    };
+    if (f.state === 'blockstand' || f.state === 'block') {
       ctx.beginPath();
       ctx.moveTo(2, shoulderY + 4);
       ctx.lineTo(26, shoulderY - 16);
@@ -270,54 +362,108 @@ export class Renderer {
       ctx.moveTo(2, shoulderY + 4);
       ctx.lineTo(24, shoulderY + 2);
       ctx.stroke();
-      ctx.fillStyle = d.main;
-      ctx.beginPath(); ctx.arc(27, shoulderY - 16, 8, 0, Math.PI * 2); ctx.fill();
-      ctx.beginPath(); ctx.arc(25, shoulderY + 2, 8, 0, Math.PI * 2); ctx.fill();
-    } else if (atk && atk.kind === 'punch') {
+      glove(27, shoulderY - 16, 8);
+      glove(25, shoulderY + 2, 8);
+    } else if (atk && (atk.kind === 'fireball' || atk.kind === 'super')) {
+      // Both palms thrust forward, energy orb between them at release.
+      const ext = this.attackExtend(atk);
+      ctx.beginPath();
+      ctx.moveTo(4, shoulderY + 2);
+      ctx.lineTo(18 + ext, shoulderY - 4);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(4, shoulderY + 8);
+      ctx.lineTo(18 + ext, shoulderY + 12);
+      ctx.stroke();
+      glove(20 + ext, shoulderY - 4, 8);
+      glove(20 + ext, shoulderY + 12, 8);
+      if (atk.frame >= ATTACKS[atk.kind].startup - 5 && atk.frame <= ATTACKS[atk.kind].startup + 2) {
+        const orb = ctx.createRadialGradient(30 + ext, shoulderY + 4, 2, 30 + ext, shoulderY + 4, atk.kind === 'super' ? 26 : 16);
+        orb.addColorStop(0, '#ffffff');
+        orb.addColorStop(0.4, d.accent);
+        orb.addColorStop(1, d.main + '00');
+        ctx.fillStyle = orb;
+        ctx.beginPath();
+        ctx.arc(30 + ext, shoulderY + 4, atk.kind === 'super' ? 26 : 16, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (atk && atk.kind === 'dragon') {
+      // Rising fist straight up.
+      ctx.beginPath();
+      ctx.moveTo(4, shoulderY + 4);
+      ctx.lineTo(16, shoulderY - 42);
+      ctx.stroke();
+      glove(17, shoulderY - 46, 10);
+    } else if (atk && atk.kind === 'throw') {
       const ext = this.attackExtend(atk);
       ctx.beginPath();
       ctx.moveTo(4, shoulderY + 4);
-      ctx.lineTo(14 + ext, shoulderY + 2);
+      ctx.lineTo(16 + ext * 0.8, shoulderY + 6);
       ctx.stroke();
-      ctx.fillStyle = d.main;
+      glove(18 + ext * 0.8, shoulderY + 6, 9);
+    } else if (atk && (atk.kind === 'lp' || atk.kind === 'hp' || atk.kind === 'clp' || atk.kind === 'chp')) {
+      const ext = this.attackExtend(atk);
+      const low = atk.kind === 'clp' || atk.kind === 'chp';
       ctx.beginPath();
-      ctx.arc(16 + ext, shoulderY + 2, 9, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.moveTo(4, shoulderY + 4);
+      ctx.lineTo(14 + ext, shoulderY + (low ? 22 : 2));
+      ctx.stroke();
+      glove(16 + ext, shoulderY + (low ? 22 : 2), atk.kind === 'hp' || atk.kind === 'chp' ? 10 : 9);
     } else if (atk) {
-      // Kick or super: front leg extended, arms back for balance.
+      // Kick family: front arm swings back for balance.
       ctx.beginPath();
       ctx.moveTo(0, shoulderY + 4);
       ctx.lineTo(-20, shoulderY + 22);
       ctx.stroke();
+    } else if (f.state === 'win') {
+      // Fist pump.
+      ctx.beginPath();
+      ctx.moveTo(4, shoulderY + 4);
+      ctx.lineTo(14, shoulderY - 38);
+      ctx.stroke();
+      glove(15, shoulderY - 42, 9);
     } else {
-      // Guard pose: front fist up.
       const guardBob = Math.sin(this.time / 18) * 2;
       ctx.beginPath();
       ctx.moveTo(4, shoulderY + 4);
       ctx.lineTo(20, shoulderY - 2 + guardBob);
       ctx.stroke();
-      ctx.fillStyle = d.main;
-      ctx.beginPath();
-      ctx.arc(22, shoulderY - 2 + guardBob, 8, 0, Math.PI * 2);
-      ctx.fill();
+      glove(22, shoulderY - 2 + guardBob, 8);
     }
 
-    // Front leg: walk swing, kick extension, crouch bend.
+    // Front leg poses.
     ctx.strokeStyle = d.pants;
     ctx.lineWidth = 14;
-    if (atk && atk.kind !== 'punch') {
+    if (atk && (atk.kind === 'lk' || atk.kind === 'hk' || atk.kind === 'spin')) {
       const ext = this.attackExtend(atk);
-      const lift = atk.kind === 'super' ? -66 : -52;
       ctx.beginPath();
       ctx.moveTo(0, hipY);
-      ctx.lineTo(26 + ext * 0.55, hipY + lift * 0.6 + 14);
-      ctx.lineTo(52 + ext, hipY + lift + 22);
+      ctx.lineTo(26 + ext * 0.55, hipY - 18);
+      ctx.lineTo(52 + ext, hipY - 30);
       ctx.stroke();
-      // Boot.
       ctx.fillStyle = d.dark;
       ctx.beginPath();
-      ctx.arc(54 + ext, hipY + lift + 22, 9, 0, Math.PI * 2);
+      ctx.arc(54 + ext, hipY - 30, 9, 0, Math.PI * 2);
       ctx.fill();
+    } else if (atk && (atk.kind === 'clk' || atk.kind === 'chk')) {
+      // Low sweep along the floor.
+      const ext = this.attackExtend(atk);
+      ctx.beginPath();
+      ctx.moveTo(0, hipY + 8);
+      ctx.lineTo(30 + ext * 0.5, -16);
+      ctx.lineTo(56 + ext, -4);
+      ctx.stroke();
+      ctx.fillStyle = d.dark;
+      ctx.beginPath();
+      ctx.arc(58 + ext, -4, 9, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (atk && atk.kind === 'dragon') {
+      // Knee tucked up under the rising body.
+      ctx.beginPath();
+      ctx.moveTo(0, hipY);
+      ctx.lineTo(20, hipY + 6);
+      ctx.lineTo(14, hipY + 34);
+      ctx.stroke();
     } else {
       ctx.beginPath();
       ctx.moveTo(0, hipY);
@@ -330,8 +476,8 @@ export class Renderer {
       ctx.fill();
     }
 
-    // Super aura: a soft glow behind the fighter, not a hard ring.
-    if (f.meter >= 100 && !koDown) {
+    // Full-meter aura.
+    if (f.meter >= 100 && !lying) {
       const glow = ctx.createRadialGradient(4, -62, 8, 4, -62, 95);
       glow.addColorStop(0, d.accent + '55');
       glow.addColorStop(1, d.accent + '00');
@@ -345,14 +491,32 @@ export class Renderer {
     ctx.restore();
   }
 
-  // How far the striking limb is extended, 0..1 eased across the attack.
-  attackExtend(atk) {
-    const a = { punch: { startup: 5, active: 4, recovery: 9 }, kick: { startup: 10, active: 5, recovery: 15 }, super: { startup: 12, active: 6, recovery: 22 } }[atk.kind];
-    const f = atk.frame;
-    if (f < a.startup) return (f / a.startup) * 26;
-    if (f < a.startup + a.active) return 52;
-    const r = (f - a.startup - a.active) / a.recovery;
-    return 52 * (1 - r);
+  drawProjectiles(game) {
+    const ctx = this.ctx;
+    for (const pr of game.projectiles) {
+      const d = pr.owner.def;
+      ctx.save();
+      ctx.translate(pr.x, pr.y);
+      ctx.rotate(pr.spin);
+      const g = ctx.createRadialGradient(0, 0, 2, 0, 0, pr.r * 1.9);
+      g.addColorStop(0, '#ffffff');
+      g.addColorStop(0.35, d.accent);
+      g.addColorStop(0.7, d.main);
+      g.addColorStop(1, d.main + '00');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(0, 0, pr.r * 1.9, 0, Math.PI * 2);
+      ctx.fill();
+      // Swirling arcs so the shot reads as spinning energy.
+      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+      ctx.lineWidth = 3;
+      for (let i = 0; i < 3; i++) {
+        ctx.beginPath();
+        ctx.arc(0, 0, pr.r * 0.75, i * 2.1, i * 2.1 + 1.6);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
   }
 
   drawParticles(particles) {
@@ -412,7 +576,6 @@ export class Renderer {
     ctx.fillStyle = 'rgba(0,0,0,0.55)';
     roundRect(ctx, -4, -4, w + 8, 30, 6);
     ctx.fill();
-    // Ghost (recent damage) drains behind the live bar.
     ctx.fillStyle = '#ffb347';
     const gw = w * Math.max(0, ghost / maxHp);
     ctx.fillRect(2, 2, gw, 18);
@@ -421,7 +584,6 @@ export class Renderer {
     grad.addColorStop(1, '#ffffff');
     ctx.fillStyle = grad;
     ctx.fillRect(2, 2, w * Math.max(0, hp / maxHp), 18);
-    // Low-health pulse.
     if (hp / maxHp < 0.25 && Math.floor(this.time / 20) % 2 === 0) {
       ctx.strokeStyle = '#ff3b30';
       ctx.lineWidth = 3;
@@ -436,14 +598,11 @@ export class Renderer {
     const { p1, p2, timer, round } = game;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
-    // Top bar backing.
     ctx.fillStyle = 'rgba(10,6,24,0.72)';
     ctx.fillRect(0, 0, VIEW_W, 96);
 
-    // P1 (left) and P2 (right) health bars.
     this.healthBar(150, 22, 420, p1.hp, p1.maxHp, p1.ghostHp, false, p1.def.main);
     this.healthBar(710, 22, 420, p2.hp, p2.maxHp, p2.ghostHp, true, p2.def.main);
-    // Names + round pips.
     ctx.font = 'bold 24px "Arial Black", sans-serif';
     ctx.fillStyle = '#ffffff';
     ctx.fillText(p1.name, 150, 76);
@@ -477,19 +636,16 @@ export class Renderer {
     ctx.textAlign = 'center';
     ctx.fillText(`ROUND ${round}`, 640, 92);
 
-    // Meters (bottom corners) with SUPER label when full.
     this.meterBar(40, VIEW_H - 34, p1, false);
     this.meterBar(VIEW_W - 40, VIEW_H - 34, p2, true);
 
-    // Combo counter.
     if (p1.combo >= 2) this.comboText(300, 190, p1.combo, p1.def.accent, 'P1');
     if (p2.combo >= 2) this.comboText(980, 190, p2.combo, p2.def.accent, 'P2');
 
-    // Controls hint, small and out of the way.
     ctx.font = '13px Arial, sans-serif';
     ctx.fillStyle = 'rgba(255,255,255,0.5)';
     ctx.textAlign = 'center';
-    ctx.fillText('P1: A/D move · W jump · S crouch · F punch · G kick · H block      P2: ←/→ move · ↑ jump · ↓ crouch · 1 punch · 2 kick · 3 block      M mute', 640, VIEW_H - 8);
+    ctx.fillText('P1: A/D move · W jump · S crouch · J/K/U/I attacks · hold away to guard      P2: Arrows · , . / RShift attacks      ↓→+P projectile · →↓→+P uppercut · ↓←+K spin · M mute', 640, VIEW_H - 8);
   }
 
   meterBar(x, y, f, flip) {
@@ -508,12 +664,11 @@ export class Renderer {
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w * (f.meter / 100), 10);
     ctx.restore();
-    // Label drawn unflipped so the text reads correctly on both sides.
     ctx.save();
     ctx.font = 'bold 11px Arial, sans-serif';
     ctx.fillStyle = full ? '#ffd23e' : 'rgba(255,255,255,0.65)';
     ctx.textAlign = flip ? 'right' : 'left';
-    ctx.fillText(full ? 'SUPER READY — kick unleashes it!' : 'SUPER', x, y - 8);
+    ctx.fillText(full ? 'SUPER READY — ↓→ + heavy punch!' : 'SUPER', x, y - 8);
     ctx.restore();
   }
 
@@ -521,8 +676,10 @@ export class Renderer {
     const ctx = this.ctx;
     ctx.save();
     ctx.translate(x, y);
+    const pop = 1 + Math.max(0, (10 - (this.time % 12)) / 40);
+    ctx.scale(pop, pop);
     ctx.textAlign = 'center';
-    ctx.font = 'bold 26px "Arial Black", sans-serif';
+    ctx.font = 'bold 28px "Arial Black", sans-serif';
     ctx.lineWidth = 5;
     ctx.strokeStyle = 'rgba(0,0,0,0.75)';
     ctx.strokeText(`${n} HITS`, 0, 0);
@@ -534,24 +691,26 @@ export class Renderer {
     ctx.restore();
   }
 
-  centerBanner(main, sub, color) {
+  centerBanner(main, sub, color, scale = 1) {
     const ctx = this.ctx;
     ctx.save();
+    ctx.translate(640, 330);
+    ctx.scale(scale, scale);
     ctx.textAlign = 'center';
     ctx.shadowColor = color || '#ff2e88';
     ctx.shadowBlur = 26;
     ctx.font = 'bold 84px "Arial Black", sans-serif';
     ctx.lineWidth = 10;
     ctx.strokeStyle = 'rgba(0,0,0,0.65)';
-    ctx.strokeText(main, 640, 330);
+    ctx.strokeText(main, 0, 0);
     ctx.fillStyle = '#ffffff';
-    ctx.fillText(main, 640, 330);
+    ctx.fillText(main, 0, 0);
     if (sub) {
       ctx.shadowBlur = 10;
       ctx.font = 'bold 30px "Arial Black", sans-serif';
-      ctx.strokeText(sub, 640, 384);
+      ctx.strokeText(sub, 0, 54);
       ctx.fillStyle = '#ffd23e';
-      ctx.fillText(sub, 640, 384);
+      ctx.fillText(sub, 0, 54);
     }
     ctx.restore();
   }

@@ -1,9 +1,17 @@
-// Neon Clash — a two-player fighting game for the make.fun best-game-01 bounty (Node 22, standard
-// library only). Two fighters face off in a neon arena: rounds, health bars, a timer, knockouts and a
-// best-of-three match, with a title screen, fighter select and rematch. Controls: Player 1 moves with
-// A/D, jumps with W, crouches with S and attacks with F/G/H; Player 2 moves with the arrow keys and
-// attacks with Comma/Period/Slash. Four fighters to pick from: EMBER (fire), VOLT (lightning), TERRA
-// (earth) and GALE (wind), each with its own speed, reach and special attacks.
+// Neon Clash DX (BUILD 2) — an arcade-style two-player fighting game for the make.fun
+// best-two-player-fighting-game bounty (Node 22, standard library only). Two fighters face
+// off in a neon dojo: rounds, health bars, a timer, knockouts and a best-of-three match,
+// with a title screen, fighter select and rematch. BUILD 2 upgrades the game to classic
+// 2D arcade spec: light/heavy punches and kicks standing, crouching and jumping, guard by
+// holding away (crouch-guard for lows, stand-guard for overheads), throws, juggles, hard
+// knockdowns, hitstop and KO slow motion — and real command motions read from an input
+// buffer: quarter-circle-forward + punch throws a projectile, forward-down-down-forward +
+// punch is a rising anti-air uppercut, quarter-circle-back + kick is a rushing spin kick,
+// and a full meter turns quarter-circle-forward + heavy punch into a super projectile.
+// Controls: Player 1 moves with A/D, jumps with W, crouches with S and attacks with
+// J/K/U/I; Player 2 uses the arrow keys and Comma/Period/Slash/Right-Shift. Four fighters
+// to pick from: EMBER (fire), VOLT (lightning), TERRA (earth) and GALE (wind), each with
+// its own speed, reach, power and special-move stats.
 // This file packages the game: it copies game/ (index.html plus its ES modules, no library and no
 // network requests, so it loads offline in a desktop browser) and screenshots/ from beside this file
 // into /output and writes /output/dossier.json, the summary the judge reads, with the vendored

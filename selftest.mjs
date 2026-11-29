@@ -185,7 +185,7 @@ try {
   await sleep(400);
   st = await gameState();
   check('Enter opens select', st && st.phase === 'select', JSON.stringify(st));
-  await tap(ws, 'KeyF', 'f'); // P1 locks Ember
+  await tap(ws, 'KeyJ', 'j'); // P1 locks Ember (light punch)
   await sleep(200);
   await tap(ws, 'Numpad1', '1'); // P2 locks Volt
   await sleep(2600); // intro runs ~100 frames
@@ -206,23 +206,118 @@ try {
     if (s.p2hp < hpBefore) break;
     // Step closer if out of range, then punch.
     if (Math.abs(s.p2x - s.p1x) > 130) await hold(ws, 'KeyD', 'd', 250);
-    await tap(ws, 'KeyF', 'f', 60);
+    await tap(ws, 'KeyJ', 'j', 60);
     await sleep(450);
   }
   const hpAfter = (await gameState()).p2hp;
   check('punch lands and damages P2', hpAfter < hpBefore, `${hpBefore} -> ${hpAfter}`);
   await shot(ws, '1-fight.jpg');
 
-  // 6. Block: P2 holds block, P1 punches, chip damage only and no big loss.
+  // 6. Guard: P2 holds away from P1 (the arcade guard), P1 punches with
+  // light punch (zero chip) — P2 must not lose health.
   const blockBefore = (await gameState()).p2hp;
-  await key(ws, 'keyDown', 'Numpad3', '3');
+  await key(ws, 'keyDown', 'ArrowRight', 'ArrowRight');
   for (let i = 0; i < 3; i++) {
-    await tap(ws, 'KeyF', 'f', 60);
+    await tap(ws, 'KeyJ', 'j', 60);
     await sleep(500);
   }
-  await key(ws, 'keyUp', 'Numpad3', '3');
+  await key(ws, 'keyUp', 'ArrowRight', 'ArrowRight');
   const blockAfter = (await gameState()).p2hp;
-  check('block absorbs punches (chip only)', blockBefore - blockAfter <= 3, `${blockBefore} -> ${blockAfter}`);
+  check('guard (hold away) absorbs light punches', blockBefore - blockAfter <= 1, `${blockBefore} -> ${blockAfter}`);
+
+  // --- DX mechanics: command motions, specials, throw, super, hitstop ---
+  const poll = async (expr, ms = 2000, step = 55) => {
+    const t0 = Date.now();
+    while (Date.now() - t0 < ms) {
+      const v = await evalJs(ws, expr);
+      if (v) return v;
+      await sleep(step);
+    }
+    return null;
+  };
+  const waitIdle = async (who) => poll(`window.__game.${who}.state === 'idle'`, 4000);
+  const setP2 = async (dx) => evalJs(ws, `(() => { const g = window.__game; g.p2.x = Math.min(1180, g.p1.x + ${dx}); g.p2.state = 'idle'; g.p2.attack = null; g.p2.vx = 0; return true; })()`);
+  const qcfKeys = async () => {
+    await key(ws, 'keyDown', 'KeyS', 's'); await sleep(95);
+    await key(ws, 'keyDown', 'KeyD', 'd'); await sleep(95);
+    await key(ws, 'keyUp', 'KeyS', 's'); await sleep(55);
+  };
+
+  // 6a. Quarter-circle-forward + punch throws a projectile that hits.
+  await waitIdle('p1');
+  await setP2(340);
+  const fbHp0 = (await gameState()).p2hp;
+  await qcfKeys();
+  await tap(ws, 'KeyJ', 'j', 55);
+  await key(ws, 'keyUp', 'KeyD', 'd');
+  const fbSpawn = await poll(`window.__game.projectiles.length > 0 || (window.__game.p1.attack && window.__game.p1.attack.kind === 'fireball')`, 1600);
+  check('QCF + punch throws a projectile (command motion)', !!fbSpawn);
+  const fbHit = await poll(`window.__game.p2.hp < ${fbHp0}`, 2600);
+  check('projectile travels and damages P2', !!fbHit, `${fbHp0} -> ${(await gameState()).p2hp}`);
+
+  // 6b. Forward-down-down-forward + punch is the rising uppercut.
+  await waitIdle('p1');
+  await tap(ws, 'KeyD', 'd', 55);
+  await key(ws, 'keyDown', 'KeyS', 's'); await sleep(85);
+  await key(ws, 'keyDown', 'KeyD', 'd'); await sleep(85);
+  await tap(ws, 'KeyJ', 'j', 55);
+  await key(ws, 'keyUp', 'KeyD', 'd');
+  await key(ws, 'keyUp', 'KeyS', 's');
+  const dpSeen = await poll(`window.__game.p1.attack && window.__game.p1.attack.kind === 'dragon'`, 1400);
+  check('F,D,DF + punch performs the rising uppercut', !!dpSeen);
+
+  // 6c. Crouching heavy kick is a sweep that knocks P2 down hard.
+  await waitIdle('p1');
+  await waitIdle('p2');
+  await setP2(128);
+  const swHp0 = (await gameState()).p2hp;
+  await key(ws, 'keyDown', 'KeyS', 's');
+  await tap(ws, 'KeyI', 'i', 60);
+  await key(ws, 'keyUp', 'KeyS', 's');
+  const swept = await poll(`window.__game.p2.state === 'down'`, 1800);
+  check('crouch heavy kick sweeps P2 into a hard knockdown', !!swept && (await gameState()).p2hp < swHp0, `hp ${swHp0} -> ${(await gameState()).p2hp}`);
+
+  // 6d. Light punch + light kick together at point blank throws.
+  await waitIdle('p1');
+  await waitIdle('p2');
+  let thrown = false;
+  for (let attempt = 0; attempt < 3 && !thrown; attempt++) {
+    await setP2(84);
+    const thHp0 = (await gameState()).p2hp;
+    await key(ws, 'keyDown', 'KeyJ', 'j');
+    await key(ws, 'keyDown', 'KeyK', 'k');
+    await sleep(75);
+    await key(ws, 'keyUp', 'KeyJ', 'j');
+    await key(ws, 'keyUp', 'KeyK', 'k');
+    thrown = !!(await poll(`window.__game.p2.hp <= ${thHp0} - 8`, 1300));
+    if (!thrown) await waitIdle('p1');
+  }
+  check('LP + LK at point blank throws P2', thrown);
+
+  // 6e. Full meter: QCF + heavy punch fires the super projectile.
+  await waitIdle('p1');
+  await waitIdle('p2');
+  await evalJs(ws, `window.__game.p1.meter = 100;`);
+  await setP2(360);
+  await qcfKeys();
+  await tap(ws, 'KeyU', 'u', 55);
+  await key(ws, 'keyUp', 'KeyD', 'd');
+  const supSeen = await poll(`(window.__game.p1.attack && window.__game.p1.attack.kind === 'super') || window.__game.projectiles.some((p) => p.kind === 'super')`, 1600);
+  check('full meter QCF + heavy punch fires the SUPER', !!supSeen);
+  check('super consumes the meter', await poll(`window.__game.p1.meter < 100`, 800) !== null);
+
+  // 6f. Hitstop: a landed heavy punch freezes the fight for a few frames.
+  await waitIdle('p1');
+  await waitIdle('p2');
+  await evalJs(ws, `(() => { const g = window.__game; g.p2.hp = 90; g.p2.ghostHp = 90; return true; })()`);
+  await setP2(122);
+  await tap(ws, 'KeyU', 'u', 55);
+  let froze = false;
+  for (let i = 0; i < 30 && !froze; i++) {
+    froze = (await evalJs(ws, `window.__game.hitstop`)) > 0;
+    if (!froze) await sleep(12);
+  }
+  check('landed blows trigger hitstop freeze frames', froze);
 
   // 7. KO + round flow: drop P2 to 6 HP through the test hook, land one real punch.
   await evalJs(ws, `window.__game.p2.hp = 6; window.__game.p2.ghostHp = 6;`);
@@ -230,7 +325,7 @@ try {
     const s = await gameState();
     if (s.phase !== 'fight') break;
     if (Math.abs(s.p2x - s.p1x) > 130) await hold(ws, 'KeyD', 'd', 250);
-    await tap(ws, 'KeyF', 'f', 60);
+    await tap(ws, 'KeyJ', 'j', 60);
     await sleep(450);
   }
   st = await gameState();
@@ -257,13 +352,13 @@ try {
   const yMid = await evalJs(ws, `window.__game.p1.y`);
   check('P1 jumps (leaves ground)', yMid < yBefore - 10, `${yBefore} -> ${yMid}`);
 
-  // 11. Cover shot: the staged mid-clash frame (both fighters attacking,
-  // centre screen, meters full) — a real render of the game's own code.
-  await nav('index.html?shot=clash');
+  // 11. Cover shot: the staged DX frame — P1's projectile in flight while
+  // P2 rushes in with a spin kick. A real render of the game's own code.
+  await nav('index.html?shot=fight');
   await sleep(600);
   st = await gameState();
-  check('clash staging renders both fighters mid-attack', st && st.phase === 'fight', JSON.stringify(st));
-  check('clash canvas is drawn', await canvasVaried());
+  check('fight staging renders the projectile scene', st && st.phase === 'fight', JSON.stringify(st));
+  check('fight canvas is drawn', await canvasVaried());
   await shot(ws, '1-fight.jpg');
 
   console.log(JSON.stringify(results, null, 1));

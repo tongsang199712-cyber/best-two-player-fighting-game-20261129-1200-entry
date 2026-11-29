@@ -1,16 +1,23 @@
-// Neon Clash — keyboard input. Two players share one keyboard.
-// P1: A/D move, W jump, S crouch, F punch, G kick, H block.
-// P2: Arrow keys move/jump/crouch, Numpad1 (or ,) punch, Numpad2 (or .) kick,
-//     Numpad3 (or /) block. Enter confirms, M mutes, Esc goes to the title.
+// Neon Clash DX — keyboard input. Two players share one keyboard, and
+// every direction change is recorded in a per-player history buffer so
+// the fighters can recognise command motions (quarter-circles, dragon
+// punches) the way an arcade stick would produce them.
+//
+// P1: A/D move, W jump, S crouch · J light punch · K light kick ·
+//     U heavy punch · I heavy kick. Guard: hold away from the foe.
+// P2: Arrow keys move/jump/crouch · , light punch · . light kick ·
+//     / heavy punch · Right Shift heavy kick (numpad 1/2/3/0 mirror it).
+// Enter confirms, M mutes, Esc goes back to the title.
 
 export const P1_KEYS = {
   left: ['KeyA'],
   right: ['KeyD'],
   jump: ['KeyW'],
   crouch: ['KeyS'],
-  punch: ['KeyF'],
-  kick: ['KeyG'],
-  block: ['KeyH'],
+  lp: ['KeyJ'],
+  lk: ['KeyK'],
+  hp: ['KeyU'],
+  hk: ['KeyI'],
 };
 
 export const P2_KEYS = {
@@ -18,15 +25,21 @@ export const P2_KEYS = {
   right: ['ArrowRight'],
   jump: ['ArrowUp'],
   crouch: ['ArrowDown'],
-  punch: ['Numpad1', 'Comma'],
-  kick: ['Numpad2', 'Period'],
-  block: ['Numpad3', 'Slash'],
+  lp: ['Numpad1', 'Comma'],
+  lk: ['Numpad2', 'Period'],
+  hp: ['Numpad3', 'Slash'],
+  hk: ['Numpad0', 'ShiftRight'],
 };
+
+const HISTORY_MAX = 48;
+const HISTORY_WINDOW = 40; // frames a motion stays recognisable
 
 export class Input {
   constructor() {
     this.down = new Set();
     this.pressed = new Set(); // edge-triggered, consumed each frame
+    this.hist = { p1: [], p2: [] }; // [{ d: 'S'|'SE'|'E'|..., t: frame }]
+    this.lastDir = { p1: '', p2: '' };
     this._onKeyDown = (e) => {
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
         e.preventDefault();
@@ -45,19 +58,70 @@ export class Input {
   wasPressed(codes) { return codes.some((c) => this.pressed.has(c)); }
   anyPressed(codes) { return this.wasPressed(codes); }
 
-  // Per-player view of the shared keyboard.
-  player(map) {
+  // 8-way direction from held keys, in absolute screen terms.
+  dir8(map) {
+    const dx = (this.held(map.right) ? 1 : 0) - (this.held(map.left) ? 1 : 0);
+    const dy = (this.held(map.crouch) ? 1 : 0) - (this.held(map.jump) ? 1 : 0);
+    if (dx === 0 && dy === 0) return '';
+    const v = dy < 0 ? 'N' : dy > 0 ? 'S' : '';
+    const h = dx < 0 ? 'W' : dx > 0 ? 'E' : '';
+    return v + h;
+  }
+
+  // Per-player view of the shared keyboard, plus the motion history.
+  player(id, map, frame) {
+    const d = this.dir8(map);
+    if (d !== this.lastDir[id]) {
+      this.lastDir[id] = d;
+      if (d) {
+        const h = this.hist[id];
+        h.push({ d, t: frame });
+        while (h.length > HISTORY_MAX) h.shift();
+        while (h.length && frame - h[0].t > HISTORY_WINDOW) h.shift();
+      }
+    }
     return {
       left: this.held(map.left),
       right: this.held(map.right),
-      jump: this.held(map.jump),
-      crouch: this.held(map.crouch),
-      block: this.held(map.block),
-      punchPressed: this.wasPressed(map.punch),
-      kickPressed: this.wasPressed(map.kick),
+      up: this.held(map.jump),
+      down: this.held(map.crouch),
       jumpPressed: this.wasPressed(map.jump),
+      lpPressed: this.wasPressed(map.lp),
+      lkPressed: this.wasPressed(map.lk),
+      hpPressed: this.wasPressed(map.hp),
+      hkPressed: this.wasPressed(map.hk),
+      history: this.hist[id],
+      frame,
+      special: null, // the CPU brain may name a special directly
     };
   }
 
   endFrame() { this.pressed.clear(); }
+}
+
+// Does `history` contain the relative motion `seq` (tokens like 'D',
+// 'DF', 'F', 'B', 'DB') in order, finished recently? Directions are
+// relative to `facing`: F is toward the foe, B away, D down.
+export function matchMotion(history, frame, facing, seq) {
+  const F = facing === 1 ? 'E' : 'W';
+  const B = facing === 1 ? 'W' : 'E';
+  const abs = seq.map((tok) => {
+    let out = '';
+    for (const ch of tok) {
+      if (ch === 'D') out += 'S';
+      else if (ch === 'U') out += 'N';
+      else if (ch === 'F') out += F;
+      else if (ch === 'B') out += B;
+    }
+    // Canonical order in dir8 strings is vertical-then-horizontal.
+    if (out.length === 2 && (out[0] === 'E' || out[0] === 'W')) out = out[1] + out[0];
+    return out;
+  });
+  let need = 0;
+  let lastT = -999;
+  for (const e of history) {
+    if (frame - e.t > 20) continue;
+    if (e.d === abs[need]) { need++; lastT = e.t; if (need === abs.length) break; }
+  }
+  return need === abs.length && frame - lastT <= 9;
 }

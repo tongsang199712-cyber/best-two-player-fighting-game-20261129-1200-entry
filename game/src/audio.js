@@ -90,6 +90,12 @@ export class SoundBank {
     this._tone(220, 0.5, 'sawtooth', 0.25, 55);
   }
   super() { this._tone(220, 0.35, 'sawtooth', 0.5, 880); this._noise(0.3, 0.4, 800, 3200); }
+  charge() { this._tone(180, 0.16, 'sawtooth', 0.22, 520); this._noise(0.14, 0.2, 700, 2100); }
+  fireball() { this._noise(0.34, 0.42, 500, 2600); this._tone(320, 0.3, 'triangle', 0.25, 140); }
+  superFire() { this._noise(0.55, 0.6, 300, 3400); this._tone(140, 0.5, 'sawtooth', 0.4, 720); this._tone(90, 0.55, 'sine', 0.7, 45); }
+  dragon() { this._tone(240, 0.32, 'sawtooth', 0.4, 1180); this._noise(0.28, 0.3, 900, 3000); }
+  spin() { this._noise(0.3, 0.34, 2400, 700); this._noise(0.22, 0.26, 1800, 3200); }
+  throw() { this._tone(130, 0.16, 'sine', 0.9, 48); this._noise(0.14, 0.5, 700, 220); }
   win() {
     [523, 659, 784, 1047].forEach((f, i) => {
       setTimeout(() => this._tone(f, 0.28, 'triangle', 0.45), i * 110);

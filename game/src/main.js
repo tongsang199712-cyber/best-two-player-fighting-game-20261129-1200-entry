@@ -1,5 +1,5 @@
-// Neon Clash — bootstrap: fixed-timestep loop, canvas scaling, screenshot
-// staging (?shot=title|select|fight|ko) and a test hook for self-tests.
+// Neon Clash DX — bootstrap: fixed-timestep loop, canvas scaling,
+// screenshot staging (?shot=title|select|fight|clash|ko) and a test hook.
 
 import { VIEW_H, VIEW_W } from './config.js';
 import { SoundBank } from './audio.js';
@@ -30,7 +30,7 @@ fitCanvas();
 
 window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyM') sound.toggleMute();
-  if (['Enter', 'Space', 'KeyF', 'KeyC'].includes(e.code)) sound.unlock();
+  if (['Enter', 'Space', 'KeyJ', 'KeyC'].includes(e.code)) sound.unlock();
 });
 canvas.addEventListener('pointerdown', () => sound.unlock());
 
@@ -61,8 +61,19 @@ function stageShot(shot) {
     game.p1.meter = 62;
     game.p2.meter = 88;
     game.timer = 43;
-    game.p1.startAttack('kick', false);
-    game.p1.attack.frame = 11;
+    // P1 has just thrown a projectile; P2 is caught mid-spin-kick.
+    game.p1.x = 470;
+    game.p2.x = 830;
+    game.p1.startAttack('fireball');
+    game.p1.attack.frame = 14;
+    game.p1.attack.spawned = true;
+    game.projectiles.push({
+      kind: 'fireball', owner: game.p1, x: 600, y: game.p1.y - 132,
+      vx: 7.5, r: 17, life: 200, spin: 2,
+    });
+    game.p2.startAttack('spin');
+    game.p2.attack.frame = 13;
+    game.shotCycle = 'fight';
     game.spawnSparks(700, 540, '#ffb347', 12);
   } else if (shot === 'clash') {
     game.p1.hp = 100;
@@ -74,10 +85,10 @@ function stageShot(shot) {
     game.timer = 31;
     // Keep trading blows so the frame is always mid-attack.
     game.clashLoop = true;
-    game.p1.startAttack('punch', false);
-    game.p1.attack.frame = 7;
-    game.p2.startAttack('kick', false);
-    game.p2.attack.frame = 11;
+    game.p1.startAttack('lp');
+    game.p1.attack.frame = 5;
+    game.p2.startAttack('hk');
+    game.p2.attack.frame = 13;
     game.spawnSparks(640, 530, '#ffffff', 16);
   } else if (shot === 'ko') {
     game.p2.hp = 0;
