@@ -1029,6 +1029,106 @@ try {
     check(`B7 ${label} hitstop beats a heavy punch's`, dpStop >= hpStop, `dp=${dpStop} hp=${hpStop}`);
   }
 
+  // --- BUILD 9: the universal throw — a staged, unblockable grab ---
+  // The old throw resolved in the press frame and only on a
+  // same-frame LP+LK press, so in human hands it effectively did
+  // not exist. Now: 5f startup (a same-frame light punch beats it),
+  // a grip -> lift -> slam script, forward/back by held direction,
+  // and a whiff recovery a heavy punch cashes in.
+  const installB9 = async (mode) => {
+    await evalJs(ws, `(() => { const g = window.__game;
+      if (!window.__origPlayer) window.__origPlayer = g.input.player.bind(g.input);
+      window.__b9 = { mode: '${mode}', pressed: false };
+      g.input.player = (id, map, frame) => {
+        const ctl = { left: false, right: false, up: false, down: false, jumpPressed: false, lpPressed: false, lkPressed: false, hpPressed: false, hkPressed: false, history: [], frame, special: null };
+        if (g.phase !== 'fight' || !g.p1 || !g.p2) return ctl;
+        const me = id === 'p1' ? g.p1 : g.p2;
+        const foe = id === 'p1' ? g.p2 : g.p1;
+        const toward = foe.x > me.x ? 'right' : 'left';
+        const away = toward === 'right' ? 'left' : 'right';
+        const B = window.__b9;
+        if (B.mode === 'turtle' || B.mode === 'crouchturtle') {
+          if (id === 'p2') { ctl[away] = true; if (B.mode === 'crouchturtle') ctl.down = true; return ctl; }
+          if (!me.busy) {
+            const gap = Math.abs(foe.x - me.x) - (me.width + foe.width) / 2;
+            if (gap > 26) ctl[toward] = true;
+            else { ctl.lpPressed = true; ctl.lkPressed = true; }
+          }
+          return ctl;
+        }
+        if (B.mode === 'backthrow' && id === 'p1') {
+          ctl[away] = true;
+          if (!B.pressed) { B.pressed = true; ctl.lpPressed = true; ctl.lkPressed = true; }
+          return ctl;
+        }
+        return ctl;
+      };
+      return true; })()`);
+  };
+  const throwVsGuard = async (fid, mode) => {
+    await freshMatch(fid, 'sosuke', 420, 700);
+    await installB9(mode);
+    const maxHp = await evalJs(ws, `window.__game.p2.maxHp`);
+    let sawDown = false, hp = maxHp;
+    { const t0 = Date.now();
+      while (Date.now() - t0 < 7000) {
+        const s = await evalJs(ws, `(() => { const g = window.__game; return { hp: g.p2.hp, st: g.p2.state }; })()`);
+        hp = s.hp;
+        if (s.st === 'down') sawDown = true;
+        if (hp <= maxHp - 12 && sawDown) break;
+        await sleep(30);
+      } }
+    await restorePlayer();
+    return { hp, sawDown, maxHp };
+  };
+  for (const fid of ['sosuke', 'enshin', 'genya', 'yukishiro']) {
+    const r = await throwVsGuard(fid, 'turtle');
+    check(`B9 ${fid}: walks in and THROWS a foe who guards all day (unblockable, 12 dmg, hard knockdown)`,
+      r.hp <= r.maxHp - 12 && r.sawDown, JSON.stringify(r));
+  }
+  { const r = await throwVsGuard('sosuke', 'crouchturtle');
+    check('B9 a CROUCH-guarding foe is thrown just the same (a throw ignores the guard, high or low)',
+      r.hp <= r.maxHp - 12 && r.sawDown, JSON.stringify(r)); }
+
+  // Whiff: out of range the throw still commits — measure the whole
+  // startup+active+recovery the attacker is stuck in.
+  await freshMatch('sosuke', 'enshin', 400, 900);
+  await evalJs(ws, `window.__game.p1.startAttack('throw');`);
+  let whiffSpan = 0, whiffKind = false;
+  { let first = -1, last = -1;
+    const t0 = Date.now();
+    while (Date.now() - t0 < 2500) {
+      const s = await evalJs(ws, `(() => { const g = window.__game; return { t: g.time, k: g.p1.attack ? g.p1.attack.kind : null }; })()`);
+      if (s.k === 'throw') { whiffKind = true; if (first < 0) first = s.t; last = s.t; }
+      if (first >= 0 && s.k !== 'throw') break;
+      await sleep(18);
+    }
+    whiffSpan = first >= 0 ? last - first : 0; }
+  check('B9 a whiffed throw commits the attacker (>= 24f of startup+active+recovery)',
+    whiffKind && whiffSpan >= 24, `span=${whiffSpan}`);
+  await punishCase('sosuke', 'throw', 'wait', 170, 8, 0, 'B9 throw whiffed -> heavy punish lands inside the recovery');
+
+  // Strike priority: both start on the same frame — the light punch
+  // (4f startup) lands inside the throw's startup (5f) and the
+  // throw dies with its attacker, its damage never dealt.
+  await freshMatch('sosuke', 'enshin', 500, 596);
+  await evalJs(ws, `(() => { const g = window.__game; g.p1.startAttack('throw'); g.p2.startAttack('lp'); return true; })()`);
+  const clashHit = await poll(`window.__game.p1.state === 'hit' && window.__game.p1.hp < 100`, 1800);
+  const clashP2Hp = await evalJs(ws, `window.__game.p2.hp`);
+  check('B9 a strike started the same frame BEATS the throw (throws lose to strikes)',
+    !!clashHit && clashP2Hp === 95, `p1hit=${!!clashHit} p2hp=${clashP2Hp}`);
+
+  // Back throw: hold away as the grab starts and the foe is swung
+  // overhead and dumped BEHIND — the two sides swap.
+  await freshMatch('sosuke', 'enshin', 500, 592);
+  await installB9('backthrow');
+  await sleep(150);
+  await restorePlayer();
+  const swapped = await poll(`window.__game.p2.hp <= 83 && window.__game.p2.x < window.__game.p1.x`, 2600);
+  const swapInfo = await evalJs(ws, `(() => { const g = window.__game; return { x1: Math.round(g.p1.x), x2: Math.round(g.p2.x), hp2: g.p2.hp }; })()`);
+  check('B9 back throw (hold away + LP+LK) swings the foe BEHIND: the sides swap, 12 damage',
+    !!swapped, JSON.stringify(swapInfo));
+
   // B4-9. Yukishiro's buffs, as numbers.
   await freshMatch('yukishiro', 'sosuke', 420, 900);
   const yukiStats = await evalJs(ws, `(() => { const g = window.__game; const d = g.p1.def; g.p1.startAttack('lp'); const lpStartup = g.p1.attackData().startup; return { hp: d.maxHp, speed: d.speed, dpDmg: d.dpDmg, lpStartup }; })()`);
@@ -1059,6 +1159,7 @@ try {
         if (dist > 160) { if (r < 0.18) ctl.special = 'qcbK'; else if (r < 0.3) ctl.special = 'qcfP'; else if (r < 0.36 && me.def.slots.qcfK) ctl.special = 'qcfK'; else ctl[dir] = true; return ctl; }
         if (r < 0.22) { ctl[away] = true; if (foe.crouching) ctl.down = true; }
         else if (r < 0.34 && me.def.slots.qcbP) ctl.special = 'qcbP';
+        else if (r < 0.42 && foe.isBlocking && dist <= 150) { ctl.lpPressed = true; ctl.lkPressed = true; }
         else if (r < 0.52) ctl.lpPressed = true;
         else if (r < 0.7) ctl.hpPressed = true;
         else if (r < 0.85) ctl.lkPressed = true;

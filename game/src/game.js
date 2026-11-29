@@ -852,9 +852,16 @@ export class Game {
     const dist = Math.abs(foe.x - me.x);
     const dirToFoe = foe.x > me.x ? 1 : -1;
     const slots = me.def.slots;
-    if (this.time > b.until) {
+    // BUILD 9: stay on the throw plan while the foe keeps turtling —
+    // re-rolling mid-approach kept abandoning the walk-in.
+    if (b.plan === 'throw' && foe.isBlocking && dist < 340) {
+      b.until = this.time + 20;
+    } else if (this.time > b.until) {
       const r = Math.random();
-      if (dist > 420) b.plan = r < 0.55 ? 'qcfP' : r < 0.8 ? 'approach' : 'qcbK';
+      // BUILD 9: a foe who holds guard all day gets THROWN. The
+      // throw is unblockable — it is the answer to the turtle.
+      if (foe.isBlocking && dist <= 300 && r < 0.75) b.plan = 'throw';
+      else if (dist > 420) b.plan = r < 0.55 ? 'qcfP' : r < 0.8 ? 'approach' : 'qcbK';
       else if (dist > 170) b.plan = r < 0.45 ? 'approach' : r < 0.65 ? 'jump-in' : r < 0.85 ? 'qcfP' : 'qcbK';
       else if (r < 0.42) b.plan = 'attack';
       else if (r < 0.54) b.plan = 'block';
@@ -895,6 +902,11 @@ export class Game {
     } else if (b.plan === 'sweep') {
       if (dist > 130) ctl[toward] = true;
       else { ctl.down = true; ctl.hkPressed = true; }
+    } else if (b.plan === 'throw') {
+      // BUILD 9: walk in and throw the turtle — guarding forever
+      // stopped being safe the day the throw landed.
+      if (dist > 132) ctl[toward] = true;
+      else { ctl.lpPressed = true; ctl.lkPressed = true; }
     } else {
       useSlot(b.plan); // qcfP / dpP / qcbK / qcfK / superKind
     }

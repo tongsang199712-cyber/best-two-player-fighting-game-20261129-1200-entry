@@ -137,6 +137,7 @@ export class Fighter {
     this.airAttackUsed = false;
     this.landHard = false; // the current air hit ends in a hard knockdown
     this.bounced = false;
+    this.heldBy = null; // BUILD 9: whoever is holding me in a grab script
   }
 
   get width() { return BODY_W * this.def.bulk; }
@@ -434,7 +435,18 @@ export class Fighter {
     if (this.dashT > 0) this.dashT--;
     if (this.chainGrace) { this.chainGrace.t--; if (this.chainGrace.t <= 0) this.chainGrace = null; }
 
-    if (this.state === 'held') return; // the cinematic script owns the body
+    if (this.state === 'held') {
+      // The grab script owns the body — unless the script is gone
+      // (the holder was hit out of it by a stray shot): then fall
+      // down instead of hanging in the air forever.
+      const h = this.heldBy;
+      if (!h || !h.attack || !['throw', 'dashgrab', 'superrave', 'supercut'].includes(h.attack.kind)) {
+        this.heldBy = null;
+        this.setState('down');
+        return;
+      }
+      return;
+    }
 
     if (this.onGround && !this.busy) {
       this.facing = foe.x >= this.x ? 1 : -1;
@@ -516,8 +528,13 @@ export class Fighter {
     // Specials first (they consume the button press).
     if (this.trySpecials(ctl, fx)) return;
     // Throw: light punch + light kick together at point blank.
-    if ((ctl.lpPressed && ctl.lkPressed) || (ctl.hpPressed && ctl.hkPressed)) {
-      this.tryThrow(foe, fx);
+    // (BUILD 9: a same-frame press is only half the story — a press
+    // staggered by a frame or two is caught by the conversion check
+    // in updateAttack, which turns the just-started light normal
+    // into the throw. That stagger is how human fingers actually
+    // land on two keys, and it is why the old throw "didn't exist".)
+    if (ctl.lpPressed && ctl.lkPressed) {
+      this.startThrow(this.throwDirFor(ctl));
       return;
     }
     // Normals.
@@ -613,16 +630,131 @@ export class Fighter {
     return true;
   }
 
-  tryThrow(foe, fx) {
+  // Which way the throw goes, from the direction held as it starts:
+  // toward the foe (or neutral) slams him forward; holding AWAY
+  // swings him overhead and dumps him behind — the two sides swap.
+  throwDirFor(ctl) {
+    const away = this.facing === 1 ? ctl.left : ctl.right;
+    return away ? 'B' : 'F';
+  }
+
+  startThrow(dir) {
     this.startAttack('throw');
-    const close = Math.abs(foe.x - this.x) <= THROW_RANGE && Math.abs(foe.y - this.y) < 60;
-    if (close && foe.onGround && !foe.ko && foe.state !== 'down' && foe.state !== 'getup' &&
-        foe.state !== 'held' && foe.invulnT <= 0) {
+    this.attack.throwDir = dir || 'F';
+  }
+
+  // Can the grab connect with this foe right now? A throw is
+  // UNBLOCKABLE — guarding, standing or crouching, makes no
+  // difference; that is the entire point of it. It whiffs on a foe
+  // who is airborne, down, getting up, already held, in hitstun,
+  // or strike-invulnerable — and a foe whose own blow is already
+  // ACTIVE cannot be grabbed out of it: his hit resolves first
+  // (the arcade priority rule — throws lose to strikes).
+  throwConnects(foe) {
+    if (!foe.onGround || foe.ko || foe.invulnT > 0) return false;
+    if (['down', 'getup', 'held', 'hit', 'ko', 'win'].includes(foe.state)) return false;
+    if ((foe.x - this.x) * this.facing < -10) return false; // must be in front
+    if (Math.abs(foe.y - this.y) >= 60) return false;
+    const gap = Math.abs(foe.x - this.x) - (this.width + foe.width) / 2;
+    if (gap > THROW_RANGE) return false;
+    if (foe.state === 'attack' && foe.attack) {
+      const fa = foe.attackData();
+      if (fa && foe.attack.frame >= fa.startup) return false;
+    }
+    return true;
+  }
+
+  // BUILD 9: the universal throw as a staged grab, in three readable
+  // acts — GRAB (the foe is seized and held, struggling), LIFT (he
+  // is hoisted off the floor; a back throw swings him overhead to
+  // behind), SLAM (he is driven into the ground at dragon-hit
+  // weight and released into the standard hard-knockdown flow).
+  // The old BUILD 3-8 throw resolved the whole thing in the press
+  // frame — no startup, no grab, no slam — and its same-frame-only
+  // input meant staggered human presses never saw it at all.
+  updateThrow(atk, a, foe, fx) {
+    const SLAM_AT = 18; // hold frames before the slam lands
+    const RECOVER = 12; // the thrower's breath after the release
+    if (atk.phase === 'hold') {
+      atk.cineT++;
+      const back = atk.throwDir === 'B';
+      if (atk.cineT < SLAM_AT) {
+        // Grip (1-7): pinned where he was caught, struggling.
+        // Lift (8-17): hoisted up; a back throw arcs him overhead.
+        const liftT = Math.max(0, Math.min(1, (atk.cineT - 7) / 10));
+        const arc = Math.sin(liftT * Math.PI * 0.5);
+        foe.y = GROUND_Y - arc * 56;
+        foe.x = this.x + (back
+          ? atk.holdOff * (1 - arc) - this.facing * 54 * arc
+          : atk.holdOff * (1 - 0.25 * arc))
+          + (atk.cineT < 8 ? Math.sin(atk.cineT * 2.2) * 1.5 : 0);
+        foe.facing = -this.facing;
+        this.applyPhysics();
+        return;
+      }
+      // SLAM: flat damage through the direct channel (no guard, no
+      // scaling — the script owns the body), at full slam weight.
       const att = this.attackData();
-      foe.receiveHit(att, this, fx);
-      fx.sparks(foe.x, foe.y - 120, '#ffffff', 12);
-      fx.shake(6);
+      foe.heldBy = null;
+      foe.takeDirect(att.dmg, this, fx);
+      fx.hitstop(att.hitstop);
+      fx.shake(11);
+      fx.sound('dragonHit');
       fx.sound('throw');
+      fx.dust(foe.x, GROUND_Y, 10);
+      fx.ring(foe.x, GROUND_Y - 24, '#ffd23e');
+      fx.sparks(foe.x, GROUND_Y - 40, '#ffffff', 16);
+      if (!foe.ko) {
+        foe.state = 'hit';
+        foe.stateT = 0;
+        foe.landHard = true;
+        foe.onGround = false;
+        foe.y = Math.min(foe.y, GROUND_Y - 30);
+        foe.vy = att.launch;
+        foe.vx = att.kb * this.facing * (back ? -1 : 1);
+        if (back) foe.x = this.x - this.facing * 74;
+      }
+      atk.phase = 'recover';
+      atk.landT = 0;
+      this.applyPhysics();
+      return;
+    }
+    if (atk.phase === 'recover') {
+      this.applyPhysics();
+      atk.landT = (atk.landT || 0) + 1;
+      if (atk.landT >= RECOVER) {
+        this.attack = null;
+        this.setState('idle');
+      }
+      return;
+    }
+    // phase 'start': a small committed step in during startup, then
+    // the grab window. A whiff runs the table's full recovery —
+    // long enough for a heavy punch to cash in (the punish law).
+    if (atk.frame < a.startup) this.vx = this.facing * 1.3;
+    this.applyPhysics();
+    if (!atk.hasHit && atk.frame >= a.startup && atk.frame < a.startup + a.active &&
+        this.throwConnects(foe)) {
+      atk.hasHit = true;
+      atk.phase = 'hold';
+      atk.cineT = 0;
+      atk.holdOff = foe.x - this.x; // pin him exactly where he was caught
+      this.vx = 0;
+      foe.state = 'held';
+      foe.stateT = 0;
+      foe.attack = null;
+      foe.vx = 0;
+      foe.vy = 0;
+      foe.isBlocking = false;
+      foe.heldBy = this;
+      fx.sound('grab');
+      fx.shake(4);
+      fx.sparks(foe.x, foe.y - 110, this.def.accent, 10);
+      return;
+    }
+    if (atk.frame >= a.startup + a.active + a.recovery) {
+      this.attack = null;
+      this.setState('idle');
     }
   }
 
@@ -631,6 +763,19 @@ export class Fighter {
     const a = this.attackData();
     atk.frame++;
     const k = atk.kind;
+
+    // BUILD 9 throw conversion: LP and LK pressed a frame or two
+    // apart — the first press already started its light normal, and
+    // the partner press converts that normal into the throw while
+    // it is still in its first frames. (Pressed together, the pair
+    // never reaches here: free control starts the throw directly.)
+    if (!atk.air && atk.frame <= 3 &&
+        ((k === 'lp' && ctl.lkPressed) || (k === 'lk' && ctl.lpPressed))) {
+      this.startThrow(this.throwDirFor(ctl));
+      return;
+    }
+
+    if (k === 'throw') { this.updateThrow(atk, a, foe, fx); return; }
 
     // Rekka follow-up (BUILD 4): a punch pressed at ANY point during
     // the current stage is buffered, and the chain fires the moment
@@ -838,6 +983,7 @@ export class Fighter {
         foe.vx = 0;
         foe.vy = 0;
         foe.isBlocking = false;
+        foe.heldBy = this;
         fx.sound('grab');
         fx.shake(5);
         fx.sparks(foe.x, foe.y - 110, this.def.accent, 14);
@@ -873,6 +1019,7 @@ export class Fighter {
         }
       }
       if (atk.cineT >= cine.dur) {
+        foe.heldBy = null;
         // Release. 'pushfly' (BUILD 4, the Nightrunner Seize): the foe
         // is SHOVED flying away from the attacker, who steps in behind
         // the shove. The air cinematics slam the foe down out of the

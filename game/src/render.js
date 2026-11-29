@@ -504,12 +504,28 @@ export class Renderer {
       ctx.stroke();
       glove(17, shoulderY - 46, 10);
     } else if (atk && atk.kind === 'throw') {
-      const ext = this.attackExtend(atk);
-      ctx.beginPath();
-      ctx.moveTo(4, shoulderY + 4);
-      ctx.lineTo(16 + ext * 0.8, shoulderY + 6);
-      ctx.stroke();
-      glove(18 + ext * 0.8, shoulderY + 6, 9);
+      if (atk.phase === 'hold') {
+        // BUILD 9: GOT HIM — both arms forward, gripping the foe
+        // for the whole grab/lift script (the old single reaching
+        // arm retracted mid-throw and read as a punch whiff).
+        ctx.beginPath();
+        ctx.moveTo(4, shoulderY + 4);
+        ctx.lineTo(38, shoulderY - 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(2, shoulderY + 8);
+        ctx.lineTo(34, shoulderY + 16);
+        ctx.stroke();
+        glove(40, shoulderY - 2, 9);
+        glove(36, shoulderY + 17, 9);
+      } else {
+        const ext = this.attackExtend(atk);
+        ctx.beginPath();
+        ctx.moveTo(4, shoulderY + 4);
+        ctx.lineTo(16 + ext * 0.8, shoulderY + 6);
+        ctx.stroke();
+        glove(18 + ext * 0.8, shoulderY + 6, 9);
+      }
     } else if (atk && (atk.kind === 'lp' || atk.kind === 'hp' || atk.kind === 'clp' || atk.kind === 'chp' || atk.kind.startsWith('chain'))) {
       const ext = this.attackExtend(atk);
       const low = atk.kind === 'clp' || atk.kind === 'chp';

@@ -1,4 +1,4 @@
-// Neon Clash DX — BUILD 8 configuration: arena, fighters, frame data.
+// Neon Clash DX — BUILD 9 configuration: arena, fighters, frame data.
 //
 // Four original fighters, each an homage to a classic arcade archetype
 // with its own identity, move set and super — no names, art or assets
@@ -27,7 +27,7 @@ export const ARENA_RIGHT = VIEW_W - 60;
 export const ROUND_TIME = 60;
 export const ROUNDS_TO_WIN = 2;
 export const GRAVITY = 0.8;
-export const BUILD = 'BUILD 8 · NEON CLASH DX';
+export const BUILD = 'BUILD 9 · NEON CLASH DX';
 
 // Move slots resolve through each fighter's `slots`: the same motions
 // (quarter-circle forward + punch, dragon-punch motion + punch,
@@ -217,7 +217,14 @@ export const ATTACKS = {
   // Yukishiro pays damage — never range — to stay under it.
   snow:    { startup: 9, active: 30, recovery: 18, dmg: 3, hitstun: 10, blockstun: 6, kb: 2, launch: 0, level: 'mid', hard: false, hitstop: 4, chip: 0, weapon: 'sword' },
   supercut: { startup: 6, active: 30, recovery: 20, dmg: 0, hitstun: 0, blockstun: 0, kb: 0, launch: 0, level: 'throw', hard: true, hitstop: 5, chip: 0, weapon: 'sword' },
-  throw:   { startup: 3, active: 2, recovery: 16, dmg: 11, hitstun: 24, blockstun: 0, kb: 11, launch: -5, level: 'throw', hard: true, hitstop: 6, chip: 0 },
+  // BUILD 9: the universal throw, rebuilt as a real staged grab
+  // (see Fighter.updateThrow): 5f startup — one frame SLOWER than a
+  // light punch, so a strike thrown out on the same frame beats it
+  // (the arcade priority rule) — 2 active grab frames, and a long,
+  // honestly punishable whiff recovery. Damage is flat 12 for the
+  // whole roster (attackData keeps the table value for 'throw').
+  // The slam itself plays out over the hold script, not these frames.
+  throw:   { startup: 5, active: 2, recovery: 20, dmg: 12, hitstun: 24, blockstun: 0, kb: 11, launch: -5, level: 'throw', hard: true, hitstop: 9, chip: 0 },
 };
 
 // Cyclone kick travel, per button strength (SF2: the heavy button flies
@@ -230,7 +237,11 @@ export const SPIN_HOVER = 54; // px above the floor while travelling
 export const SPIN_RISE_VY = -4.4;
 
 export const PROJECTILE = { r: 17, superR: 30, life: 240 };
-export const THROW_RANGE = 96;
+// BUILD 9: the throw's reach, measured as the GAP between the two
+// bodies' edges (centre distance minus both half-widths). Bodies in
+// contact sit at a gap of about -6, so 48 buys a step-in throw —
+// point blank, but not pixel-perfect.
+export const THROW_RANGE = 48;
 export const METER_PER_HIT_DEALT = 12;
 export const METER_PER_HIT_TAKEN = 8;
 export const METER_PER_BLOCK = 5;
