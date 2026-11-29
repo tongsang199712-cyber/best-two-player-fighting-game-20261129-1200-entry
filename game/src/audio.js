@@ -102,6 +102,14 @@ export class SoundBank {
     for (let i = 0; i < 3; i++) this._noiseAt(t + i * 0.045, 0.06, 0.5, 2600 - i * 500, 1100);
     this._tone(190, 0.1, 'sawtooth', 0.22, 70);
   }
+  // The violet-flame burst when Yaksha Rise connects: a detuned saw
+  // growl under a rising flame whoosh — Iori-purple, not orange.
+  purpleHit() {
+    this._tone(150, 0.18, 'sawtooth', 0.3, 60);
+    this._tone(159, 0.18, 'sawtooth', 0.22, 64);
+    this._noise(0.22, 0.55, 900, 2800);
+    this._tone(110, 0.14, 'sine', 0.8, 42);
+  }
   swordHit() { this._tone(1900, 0.09, 'square', 0.22, 1200); this._tone(2750, 0.14, 'sine', 0.3, 1900); this._noise(0.07, 0.4, 3800, 1500); }
   block() { this._tone(1200, 0.05, 'square', 0.18, 900); this._noise(0.05, 0.25, 2400, 1800); }
   whiff() { this._noise(0.12, 0.18, 1400, 500); }

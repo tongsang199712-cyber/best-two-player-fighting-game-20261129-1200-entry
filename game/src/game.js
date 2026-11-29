@@ -5,7 +5,7 @@
 // announcements and the CPU opponent used in 1P mode.
 
 import { ATTACKS, BUILD, CHAINS, FIGHTERS, GROUND_Y, NORMAL_NOTES, PROJECTILE, ROUND_TIME, ROUNDS_TO_WIN, VIEW_H, VIEW_W, fighterById } from './config.js';
-import { Fighter, resolveHits } from './fighter.js';
+import { Fighter, resolveHits, breaksProjectile } from './fighter.js';
 import { Renderer } from './render.js';
 import { P1_KEYS, P2_KEYS } from './input.js';
 
@@ -30,6 +30,7 @@ export class Game {
     this.particles = [];
     this.floatTexts = [];
     this.projectiles = [];
+    this.pendingPillars = []; // BUILD 4: the flame-pillar super's schedule
     this.ghosts = []; // afterimage snapshots of dash-arts poses
     this.shake = 0;
     this.hitstop = 0; // frames the fight freezes on a landed blow
@@ -65,6 +66,8 @@ export class Game {
       flash: (color) => { this.flashT = 6; this.flashColor = color; },
       spawnProjectile: (owner, kind, strength) => this.spawnProjectile(owner, kind, strength),
       spawnPillar: (owner, targetX) => this.spawnPillar(owner, targetX),
+      spawnPillarSeries: (owner, targetX) => this.spawnPillarSeries(owner, targetX),
+      spawnSwordWave: (owner, vy) => this.spawnSwordWave(owner, vy),
       burst: (x, y, weapon, big) => this.spawnBurst(x, y, weapon, big),
       superFreeze: (fighter) => this.superFreeze(fighter),
     };
@@ -84,7 +87,7 @@ export class Game {
     const speed = isSuper ? 8.4
       : (strength === 'H' ? owner.def.projSpeedH : owner.def.projSpeedL);
     this.projectiles.push({
-      kind, owner, att, hits: isSuper ? 3 : 1, hitCount: 0, lastHitAt: -99,
+      kind, owner, att, hits: isSuper ? 2 : 1, hitCount: 0, lastHitAt: -99,
       x: owner.x + owner.facing * 62,
       y: owner.y - 132,
       vx: owner.facing * speed,
@@ -95,16 +98,40 @@ export class Game {
   }
 
   // Enshin's super: a pillar of fire erupting where the foe stands.
-  spawnPillar(owner, targetX) {
+  spawnPillar(owner, targetX, opts = {}) {
     const x = Math.max(120, Math.min(VIEW_W - 120, targetX));
     this.projectiles.push({
       kind: 'pillar', owner, x, y: GROUND_Y, vx: 0, r: 50,
       boxW: 100, boxH: 320, life: 46, spin: 0,
-      hits: 4, hitCount: 0, lastHitAt: -99,
-      att: { dmg: 8, hitstun: 14, blockstun: 9, kb: 6, launch: 0, level: 'mid', hard: false, hitstop: 6, chip: 2, kind: 'pillar' },
+      hits: opts.hits ?? 4, hitCount: 0, lastHitAt: -99,
+      att: { dmg: opts.dmg ?? 8, hitstun: 14, blockstun: 9, kb: 6, launch: 0, level: 'mid', hard: false, hitstop: 6, chip: 2, kind: 'pillar' },
     });
     this.spawnBurst(x, GROUND_Y - 50, 'flame', true);
     this.shake = Math.max(this.shake, 6);
+  }
+
+  // BUILD 4: the Serpent Flame Pillar is a CHAIN of eruptions — one
+  // where the foe stands, then one ahead of him, then one behind,
+  // twelve frames apart, marching across the stage.
+  spawnPillarSeries(owner, foeX) {
+    const dir = owner.facing;
+    const offsets = [0, 175 * dir, -175 * dir];
+    offsets.forEach((off, i) => {
+      this.pendingPillars.push({ owner, x: foeX + off, at: this.time + i * 12 });
+    });
+  }
+
+  // BUILD 4: Yukishiro's sword-ki — a short-lived crescent of force
+  // thrown by his cuts. Flies a few hundred pixels and fades; clashes
+  // with ordinary waves, loses to supers, and can itself be swatted.
+  spawnSwordWave(owner, vy = 0) {
+    this.projectiles.push({
+      kind: 'swordwave', owner, hits: 1, hitCount: 0, lastHitAt: -99,
+      x: owner.x + owner.facing * 80, y: owner.y - 128,
+      vx: owner.facing * 14.5, vy, r: 21, life: 20, spin: 0,
+      att: { dmg: 4, hitstun: 12, blockstun: 8, kb: 5, launch: 0, level: 'mid', hard: false, hitstop: 4, chip: 1, kind: 'swordwave', weapon: 'sword' },
+    });
+    this.sound.swordCast();
   }
 
   spawnSparks(x, y, color, n) {
@@ -205,6 +232,7 @@ export class Game {
     }
     this.p1.facing = 1; this.p2.facing = -1;
     this.projectiles = [];
+    this.pendingPillars = [];
     this.ghosts = [];
     this.hitstop = 0;
     this.slowmo = 0;
@@ -345,6 +373,26 @@ export class Game {
       this.p2.update(dead ? this.emptyCtl() : ctl2, this.p1, this.fx);
       this.p1.separateFrom(this.p2);
       resolveHits(this.p1, this.p2, this.fx);
+      // BUILD 4: scheduled flame pillars erupt on their frames.
+      for (const p of this.pendingPillars) {
+        if (p.at <= this.time) this.spawnPillar(p.owner, p.x, { hits: 3, dmg: 7 });
+      }
+      this.pendingPillars = this.pendingPillars.filter((p) => p.at > this.time);
+      // BUILD 4: Yaksha Rise drags a tail of violet flame as it climbs.
+      for (const f of [this.p1, this.p2]) {
+        if (f.attack && f.attack.kind === 'clawrise' && !f.onGround) {
+          for (let i = 0; i < 2; i++) {
+            this.particles.push({
+              kind: 'spark',
+              x: f.x - f.facing * 8 + (Math.random() - 0.5) * 34,
+              y: f.y - 118 + (Math.random() - 0.5) * 76,
+              color: ['#9b30ff', '#d9a5ff', '#e08cff'][Math.floor(Math.random() * 3)],
+              vx: -f.facing * (1 + Math.random() * 2), vy: 2.4 + Math.random() * 1.6,
+              life: 13 + Math.random() * 8, maxLife: 21, size: 2.6,
+            });
+          }
+        }
+      }
       this.updateProjectiles();
       // Afterimage snapshots for the dash arts.
       if (this.time % 2 === 0) {
@@ -433,6 +481,29 @@ export class Game {
   }
 
   updateProjectiles() {
+    // BUILD 4: clashes resolve BEFORE anything touches a body. A wave
+    // meeting an opposing wave head-on dies in the clash even if it
+    // would reach the foe's body in the same frame — the iaido dash
+    // carries Yukishiro right behind his own crescent, and the enemy
+    // fireball must not slip past the crescent and hit him first.
+    // (Predicted positions: the per-projectile loop below moves and
+    // hit-tests one shot at a time, which let the older shot win the
+    // race by half a step.)
+    const CLASH_KINDS_PRE = ['fireball', 'super', 'swordwave'];
+    for (const a of this.projectiles) {
+      if (!CLASH_KINDS_PRE.includes(a.kind) || a.life <= 0) continue;
+      for (const b of this.projectiles) {
+        if (b === a || b.owner === a.owner || !CLASH_KINDS_PRE.includes(b.kind) || b.life <= 0) continue;
+        const dx = Math.abs((b.x + b.vx) - (a.x + a.vx));
+        const dy = Math.abs((b.y + (b.vy || 0)) - (a.y + (a.vy || 0)));
+        if (dx < a.r + b.r && dy < a.r + b.r) {
+          if (a.kind === 'super' && b.kind !== 'super') { b.life = 0; this.spawnSparks(b.x, b.y, '#ffffff', 10); }
+          else if (b.kind === 'super' && a.kind !== 'super') { a.life = 0; this.spawnSparks(a.x, a.y, '#ffffff', 10); }
+          else { a.life = 0; b.life = 0; this.spawnSparks(a.x, a.y, '#ffffff', 14); this.sound.block(); }
+        }
+      }
+    }
+    if (this.projectiles.some((p) => p.life <= 0)) this.projectiles = this.projectiles.filter((p) => p.life > 0);
     const alive = [];
     for (const pr of this.projectiles) {
       pr.life--;
@@ -468,6 +539,7 @@ export class Game {
         continue;
       }
       pr.x += pr.vx;
+      pr.y += pr.vy || 0; // sword-ki arcs rise (Swallow Return)
       pr.spin += 0.35;
       // Trail sparks.
       if (Math.random() < 0.7) {
@@ -477,12 +549,14 @@ export class Game {
           life: 12, maxLife: 12, size: pr.kind === 'super' ? 7 : 4.5,
         });
       }
-      let dead = pr.life <= 0 || pr.x < 20 || pr.x > VIEW_W - 20;
+      let dead = pr.life <= 0 || pr.x < 20 || pr.x > VIEW_W - 20 || pr.y < -60;
       // Projectile clash: opposing waves cancel (supers plough through).
-      if (pr.kind === 'fireball' || pr.kind === 'super') {
+      // BUILD 4: sword-ki crescents clash like ordinary waves.
+      const CLASH_KINDS = ['fireball', 'super', 'swordwave'];
+      if (CLASH_KINDS.includes(pr.kind)) {
         for (const other of this.projectiles) {
           if (other === pr || other.owner === pr.owner || other.life <= 0) continue;
-          if (other.kind !== 'fireball' && other.kind !== 'super') continue;
+          if (!CLASH_KINDS.includes(other.kind)) continue;
           if (Math.abs(other.x - pr.x) < pr.r + other.r && Math.abs(other.y - pr.y) < pr.r + other.r) {
             if (pr.kind === 'super' && other.kind !== 'super') { other.life = 0; this.spawnSparks(other.x, other.y, '#ffffff', 10); }
             else if (other.kind === 'super' && pr.kind !== 'super') { dead = true; this.spawnSparks(pr.x, pr.y, '#ffffff', 10); }
@@ -492,8 +566,31 @@ export class Game {
       }
       if (!dead) {
         const foe = pr.owner === this.p1 ? this.p2 : this.p1;
+        // BUILD 4: a strike can swat the shot out of the air. Weapon
+        // and elemental strikes (sword cuts and sword-ki, flame fists
+        // and feet, violet claws — normals included) destroy ordinary
+        // projectiles on contact; the wave artist needs a special.
+        // Supers are never swatted.
+        if (pr.kind !== 'super' && foe.state === 'attack' && foe.attack) {
+          const box = foe.attackBox();
+          if (box && pr.x + pr.r > box.x && pr.x - pr.r < box.x + box.w &&
+              pr.y + pr.r > box.y && pr.y - pr.r < box.y + box.h) {
+            const att = foe.attackData();
+            if (att) {
+              att.kind = foe.attack.kind;
+              if (breaksProjectile(foe, att)) {
+                dead = true;
+                this.spawnSparks(pr.x, pr.y, '#ffffff', 12);
+                this.spawnBurst(pr.x, pr.y, att.weapon, false);
+                this.sound[att.weapon === 'sword' ? 'swordHit'
+                  : att.weapon === 'flame' ? 'flameHit'
+                  : att.weapon === 'claw' ? 'clawHit' : 'block']();
+              }
+            }
+          }
+        }
         const body = foe.bodyBox();
-        const hit = !(foe.phasing && foe.phasing()) &&
+        const hit = !dead && !(foe.phasing && foe.phasing()) &&
           foe.state !== 'down' && foe.state !== 'getup' &&
           pr.x + pr.r > body.x && pr.x - pr.r < body.x + body.w &&
           pr.y + pr.r > body.y && pr.y - pr.r < body.y + body.h;

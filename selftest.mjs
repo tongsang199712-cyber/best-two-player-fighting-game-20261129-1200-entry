@@ -179,10 +179,10 @@ try {
   check('select canvas is drawn', await canvasVaried());
   await shot(ws, '3-select.jpg');
   // Move P1's cursor to the fourth fighter to eyeball the full roster
-  // and the move-list panels.
+  // and the move-list panels. (BUILD 4: no file is written — the entry
+  // may hold exactly 4 screenshots, see shots.json.)
   await tap(ws, 'KeyD', 'd'); await tap(ws, 'KeyD', 'd'); await tap(ws, 'KeyD', 'd');
   await sleep(350);
-  await shot(ws, '5-select-yuki.jpg');
 
   // 3. Real play: Enter -> select -> lock both -> fight.
   await nav('index.html');
@@ -224,7 +224,6 @@ try {
     await key(ws, 'keyUp', 'ArrowRight', 'ArrowRight');
     const bx4 = (await gameState()).p2x;
     check('P2 walks backward while holding away (no freeze)', bx4 > bx3 + 70 && p2StateMid === 'walk', `${bx3} -> ${bx4}, state=${p2StateMid}`);
-    await shot(ws, '7-backward.jpg');
   }
 
   // 5. Combat: close in and punch until P2 loses health.
@@ -403,7 +402,7 @@ try {
   await tap(ws, 'KeyP', 'p', 60);
   const pausedOn = await poll(`window.__game.paused === true`, 1200);
   check('P pauses the fight', !!pausedOn);
-  await shot(ws, '6-pause.jpg');
+  await sleep(300); // the resume tap must clear the 8-frame toggle latch
   await tap(ws, 'KeyP', 'p', 60);
   const pausedOff = await poll(`window.__game.paused === false`, 1200);
   check('P resumes the fight', !!pausedOff);
@@ -411,6 +410,409 @@ try {
   // 6j. BGM: the battle loop is running during a fight.
   const bgm = await poll(`window.__game.sound.bgmTrack === 'battle'`, 1500);
   check('battle BGM loop is playing in fight', !!bgm, `bgmTrack=${await evalJs(ws, `window.__game.sound.bgmTrack`)}`);
+
+  // --- BUILD 4: input forgiveness, knockback law, sword-ki, projectile
+  // swats, reworked supers, the punish law, Yukishiro's buffs ---
+  const freshMatch = async (a, b, ax = 420, bx = 900) => {
+    await evalJs(ws, `(() => { const g = window.__game; g.startMatch('${a}', '${b}', false); g.phase = 'fight'; g.phaseT = 0; g.banner = null; g.p1.x = ${ax}; g.p2.x = ${bx}; return true; })()`);
+    await sleep(200);
+    await waitIdle('p1');
+  };
+  const watchKinds = async (ms) => {
+    const seen = []; const t0 = Date.now();
+    while (Date.now() - t0 < ms) {
+      const k = await evalJs(ws, `window.__game.p1.attack ? window.__game.p1.attack.kind : null`);
+      if (k && seen[seen.length - 1] !== k) seen.push(k);
+      await sleep(24);
+    }
+    return seen;
+  };
+  const releaseP1Dirs = async () => { for (const [c, k] of [['KeyS', 's'], ['KeyD', 'd'], ['KeyA', 'a']]) await key(ws, 'keyUp', c, k); };
+  const qcfKeysB4 = async (legMs, gapMs) => { await key(ws, 'keyDown', 'KeyS', 's'); await sleep(legMs); await key(ws, 'keyDown', 'KeyD', 'd'); await sleep(legMs); await key(ws, 'keyUp', 'KeyS', 's'); await sleep(gapMs); };
+  const qcbKeysB4 = async (legMs, gapMs) => { await key(ws, 'keyDown', 'KeyS', 's'); await sleep(legMs); await key(ws, 'keyDown', 'KeyA', 'a'); await sleep(legMs); await key(ws, 'keyUp', 'KeyS', 's'); await sleep(gapMs); };
+
+  // B4-1. Enshin's arts with REAL keys at human speeds — the exact
+  // inputs that failed on BUILD 3 (slow rolls, the rolled dragon
+  // punch, a late rekka re-press).
+  await freshMatch('enshin', 'sosuke', 420, 900);
+  { const wp = watchKinds(1800); await qcfKeysB4(170, 90); await tap(ws, 'KeyJ', 'j'); await releaseP1Dirs(); const seen = await wp;
+    check('B4 enshin QCF+P at human (slow) speed -> flame chain', seen.includes('chainF1'), JSON.stringify(seen)); }
+  await freshMatch('enshin', 'sosuke', 420, 900);
+  { const wp = watchKinds(1800); await key(ws, 'keyDown', 'KeyD', 'd'); await sleep(110); await key(ws, 'keyDown', 'KeyS', 's'); await sleep(130); await tap(ws, 'KeyJ', 'j'); await releaseP1Dirs(); const seen = await wp;
+    check('B4 enshin DP+P keyboard ROLL (hold F, roll to DF) -> flame rise', seen.includes('flamedp'), JSON.stringify(seen)); }
+  await freshMatch('enshin', 'sosuke', 420, 900);
+  { const wp = watchKinds(1800); await qcbKeysB4(170, 90); await tap(ws, 'KeyK', 'k'); await releaseP1Dirs(); const seen = await wp;
+    check('B4 enshin QCB+K at human (slow) speed -> crimson lotus', seen.includes('flykick'), JSON.stringify(seen)); }
+  await freshMatch('enshin', 'sosuke', 420, 560);
+  { const wp = watchKinds(2600); await qcfKeysB4(95, 55); await tap(ws, 'KeyJ', 'j'); await releaseP1Dirs();
+    await poll(`window.__game.p1.attack && window.__game.p1.attack.kind === 'chainF1'`, 1200);
+    await sleep(300); await tap(ws, 'KeyJ', 'j'); await sleep(280); await tap(ws, 'KeyJ', 'j'); const seen = await wp;
+    check('B4 enshin rekka chains on a LATE re-press (input buffer)', seen.includes('chainF2') && seen.includes('chainF3'), JSON.stringify(seen)); }
+
+  // B4-2. Yaksha Rise wears violet flame; the Nightrunner Seize ends
+  // by shoving the foe flying while Genya steps in.
+  await freshMatch('genya', 'sosuke', 420, 900);
+  await evalJs(ws, `window.__game.p1.startAttack('clawrise');`);
+  let purpleTrail = false;
+  { const t0 = Date.now();
+    while (Date.now() - t0 < 1500 && !purpleTrail) {
+      purpleTrail = !!(await evalJs(ws, `window.__game.particles.some((p) => p.color === '#9b30ff')`));
+      if (!purpleTrail) await sleep(30);
+    } }
+  check('B4 Yaksha Rise drags a tail of violet flame', purpleTrail);
+
+  await freshMatch('genya', 'sosuke', 420, 640);
+  await evalJs(ws, `window.__game.p1.startAttack('dashgrab');`);
+  const grabHeld = await poll(`window.__game.p2.state === 'held'`, 1500);
+  check('B4 nightrunner seize connects and holds', !!grabHeld);
+  const grabInfo = await evalJs(ws, `(() => { const g = window.__game; return { ax: Math.round(g.p1.x), dx: Math.round(g.p2.x) }; })()`);
+  let grabRelease = null;
+  { const t0 = Date.now();
+    while (Date.now() - t0 < 1600 && !grabRelease) {
+      const s = await evalJs(ws, `(() => { const g = window.__game; return { st: g.p2.state, air: !g.p2.onGround, vx: Math.round(g.p2.vx * 10) / 10 }; })()`);
+      if (s.st === 'hit' && s.air && s.vx > 0) grabRelease = s;
+      if (!grabRelease) await sleep(25);
+    } }
+  check('B4 seize release SHOVES the foe flying away (airborne, +vx)', !!grabRelease, JSON.stringify(grabRelease));
+  await sleep(700);
+  const grabAfter = await evalJs(ws, `(() => { const g = window.__game; return { dx: Math.round(g.p2.x), ax: Math.round(g.p1.x), hp: g.p2.hp }; })()`);
+  check('B4 seize: foe lands far ahead, Genya stepped in, 15 damage', grabAfter.dx > grabInfo.dx + 55 && grabAfter.ax >= grabInfo.ax + 20 && grabAfter.hp === 85, JSON.stringify({ grabInfo, grabAfter }));
+
+  // B4-3. Sword-ki: the iaido cut, the first snow cut and the swallow
+  // all throw a visible wave; the iaido wave travels.
+  await freshMatch('yukishiro', 'sosuke', 420, 1150);
+  await evalJs(ws, `window.__game.p1.startAttack('iaidash');`);
+  let wave0 = null;
+  { const t0 = Date.now();
+    while (Date.now() - t0 < 1200 && !wave0) {
+      const s = await evalJs(ws, `(() => { const p = window.__game.projectiles.find((q) => q.kind === 'swordwave'); return p ? { x: Math.round(p.x) } : null; })()`);
+      if (s) wave0 = s; else await sleep(20);
+    } }
+  check('B4 crescent moon throws a sword-ki wave', !!wave0, JSON.stringify(wave0));
+  let waveMaxX = wave0 ? wave0.x : 0;
+  { const t0 = Date.now();
+    while (Date.now() - t0 < 900) {
+      const s = await evalJs(ws, `(() => { const p = window.__game.projectiles.find((q) => q.kind === 'swordwave'); return p ? Math.round(p.x) : null; })()`);
+      if (s === null) break;
+      if (s > waveMaxX) waveMaxX = s;
+      await sleep(20);
+    } }
+  check('B4 sword-ki wave flies >= 150px before fading', !!wave0 && waveMaxX - wave0.x >= 150, `${wave0?.x} -> ${waveMaxX}`);
+  await freshMatch('yukishiro', 'sosuke', 420, 1150);
+  await evalJs(ws, `window.__game.p1.startAttack('snow');`);
+  check('B4 fine snow: first cut throws a sword-ki wave', !!(await poll(`window.__game.projectiles.some((p) => p.kind === 'swordwave')`, 1200)));
+  await freshMatch('yukishiro', 'sosuke', 420, 1150);
+  await evalJs(ws, `window.__game.p1.startAttack('swallow');`);
+  check('B4 swallow return throws a RISING sword-ki arc', !!(await poll(`window.__game.projectiles.some((p) => p.kind === 'swordwave' && p.vy < 0)`, 1200)));
+
+  // B4-4. Projectile swats: weapon/element strikes knock shots out of
+  // the air; a bare fist (light punch) cannot.
+  const swatSetup = async (defId) => {
+    await freshMatch(defId, 'sosuke', 760, 320);
+    await evalJs(ws, `window.__game.p2.startAttack('fireball');`);
+    await poll(`window.__game.projectiles.length > 0`, 1200);
+  };
+  const swatRun = async (defId, triggerDist, code, keyName, maxHp) => {
+    await swatSetup(defId);
+    let triggered = false;
+    const t0 = Date.now();
+    while (Date.now() - t0 < 2600) {
+      const s = await evalJs(ws, `(() => { const g = window.__game; const p = g.projectiles.find((q) => q.kind === 'fireball'); return { x: p ? Math.round(p.x) : null, hp: g.p1.hp }; })()`);
+      if (!triggered && s.x !== null && s.x >= 760 - triggerDist) { await tap(ws, code, keyName, 50); triggered = true; }
+      if (triggered && s.x === null) break;
+      if (s.hp < maxHp) break;
+      await sleep(20);
+    }
+    return evalJs(ws, `(() => { const g = window.__game; return { hp: g.p1.hp, n: g.projectiles.length, triggered: ${triggered} }; })()`);
+  };
+  const swatYuki = await swatRun('yukishiro', 150, 'KeyU', 'u', 93);
+  check('B4 yukishiro sword strike swats the fireball mid-flight, unharmed', swatYuki.hp === 93 && swatYuki.n === 0, JSON.stringify(swatYuki));
+  const swatEnshin = await swatRun('enshin', 130, 'KeyJ', 'j', 95);
+  check('B4 enshin flame punch swats the fireball mid-flight, unharmed', swatEnshin.hp === 95 && swatEnshin.n === 0, JSON.stringify(swatEnshin));
+  const swatEnshinKick = await swatRun('enshin', 150, 'KeyK', 'k', 95);
+  check('B4 enshin flame KICK swats the fireball too (flame fists and feet)', swatEnshinKick.hp === 95 && swatEnshinKick.n === 0, JSON.stringify(swatEnshinKick));
+  const swatCtrl = await swatRun('sosuke', 95, 'KeyJ', 'j', 100);
+  check('B4 control: a bare light punch does NOT swat — the wave hits home', swatCtrl.hp < 100, JSON.stringify(swatCtrl));
+  // Sword-ki vs fireball: the two waves cancel head-on.
+  await freshMatch('yukishiro', 'sosuke', 820, 300);
+  await evalJs(ws, `window.__game.p2.startAttack('fireball');`);
+  await sleep(300);
+  await evalJs(ws, `window.__game.p1.startAttack('iaidash');`);
+  let clashOk = false;
+  { const t0 = Date.now();
+    while (Date.now() - t0 < 2600) {
+      const s = await evalJs(ws, `(() => { const g = window.__game; return { n: g.projectiles.length, hp1: g.p1.hp, hp2: g.p2.hp }; })()`);
+      if (s.n === 0 && s.hp1 === 93 && s.hp2 === 100) { clashOk = true; break; }
+      if (s.hp1 < 93 || s.hp2 < 100) break;
+      await sleep(25);
+    } }
+  check('B4 sword-ki wave and fireball cancel each other mid-flight', clashOk);
+
+  // B4-5. The reworked supers: a three-wave barrage, a chain of three
+  // pillars, a longer rave (34), a requiem of cuts (32).
+  await freshMatch('sosuke', 'enshin', 300, 1180);
+  await evalJs(ws, `(() => { const g = window.__game; g.p1.meter = 100; g.p1.startAttack('super'); return true; })()`);
+  let maxSuperWaves = 0;
+  { const t0 = Date.now();
+    while (Date.now() - t0 < 2200 && maxSuperWaves < 3) {
+      const n = await evalJs(ws, `window.__game.projectiles.filter((p) => p.kind === 'super').length`);
+      if (n > maxSuperWaves) maxSuperWaves = n;
+      await sleep(20);
+    } }
+  check('B4 vacuum hado barrage: three super waves in flight at once', maxSuperWaves === 3, `max=${maxSuperWaves}`);
+  await freshMatch('enshin', 'sosuke', 300, 900);
+  await evalJs(ws, `(() => { const g = window.__game; g.p1.meter = 100; g.p1.startAttack('pillarCast'); return true; })()`);
+  let maxPillars = 0;
+  { const t0 = Date.now();
+    while (Date.now() - t0 < 2200 && maxPillars < 3) {
+      const n = await evalJs(ws, `window.__game.projectiles.filter((p) => p.kind === 'pillar').length`);
+      if (n > maxPillars) maxPillars = n;
+      await sleep(20);
+    } }
+  check('B4 serpent pillar: three pillars erupt in chain across the stage', maxPillars === 3, `max=${maxPillars}`);
+  await freshMatch('genya', 'sosuke', 420, 640);
+  await evalJs(ws, `(() => { const g = window.__game; g.p1.meter = 100; g.p1.startAttack('superrave'); return true; })()`);
+  const raveHeld = await poll(`window.__game.p2.state === 'held'`, 1500);
+  const raveT0 = Date.now();
+  await poll(`window.__game.p2.state !== 'held'`, 3000);
+  const raveMs = Date.now() - raveT0;
+  const raveHp = await evalJs(ws, `window.__game.p2.hp`);
+  check('B4 yaksha rave: a longer frenzy (held >= 950ms) totalling 34 damage', !!raveHeld && raveMs >= 950 && raveHp === 66, `held=${raveMs}ms hp=${raveHp}`);
+  await freshMatch('yukishiro', 'sosuke', 420, 640);
+  await evalJs(ws, `(() => { const g = window.__game; g.p1.meter = 100; g.p1.startAttack('supercut'); return true; })()`);
+  const cutHeld = await poll(`window.__game.p2.state === 'held'`, 1500);
+  await poll(`window.__game.p2.state !== 'held'`, 3000);
+  const cutHp = await evalJs(ws, `window.__game.p2.hp`);
+  check('B4 swallow requiem: afterimage cuts totalling 32 damage', !!cutHeld && cutHp === 68, `hp=${cutHp}`);
+
+  // B4-6. The knockback law, audited move by move: with the dummy in
+  // front, his x must NEVER move toward the attacker (no suck-in), the
+  // move must connect, and a foe standing BEHIND a cyclone kick is
+  // knocked away backward — not dragged through the attacker.
+  const auditFront = async (fid, kind, label, dummyDist = 140) => {
+    await freshMatch(fid, fid === 'sosuke' ? 'enshin' : 'sosuke', 420, 420 + dummyDist);
+    const x0 = await evalJs(ws, `window.__game.p2.x`);
+    await evalJs(ws, `window.__game.p1.startAttack('${kind}');`);
+    let minX = Infinity;
+    { const t0 = Date.now();
+      while (Date.now() - t0 < 2800) {
+        const s = await evalJs(ws, `(() => { const g = window.__game; return { x: g.p2.x, atk: !!g.p1.attack, st: g.p1.state }; })()`);
+        if (s.x < minX) minX = s.x;
+        if (!s.atk && s.st === 'idle' && Date.now() - t0 > 600) break;
+        await sleep(25);
+      } }
+    const end = await evalJs(ws, `(() => { const g = window.__game; return { x: Math.round(g.p2.x), hp: g.p2.hp, max: g.p2.maxHp }; })()`);
+    check(`B4 knockback law: ${label}`, minX >= x0 - 8 && end.hp < end.max, `dummy ${Math.round(x0)} -> ${end.x} (min ${Math.round(minX)}), hp ${end.hp}/${end.max}`);
+  };
+  await auditFront('sosuke', 'hp', 'sosuke heavy punch');
+  await auditFront('sosuke', 'fireball', 'sosuke hado surge');
+  await auditFront('sosuke', 'dragon', 'sosuke skybreaker', 130);
+  await auditFront('sosuke', 'spin', 'sosuke cyclone kick');
+  await auditFront('sosuke', 'super', 'sosuke vacuum barrage');
+  await auditFront('enshin', 'hp', 'enshin heavy punch');
+  await auditFront('enshin', 'chainF1', 'enshin flame chain');
+  await auditFront('enshin', 'flamedp', 'enshin flame rise', 130);
+  await auditFront('enshin', 'flykick', 'enshin crimson lotus');
+  await auditFront('enshin', 'pillarCast', 'enshin pillar chain');
+  await auditFront('genya', 'hp', 'genya heavy punch');
+  await auditFront('genya', 'groundflame', 'genya dark flame wave');
+  await auditFront('genya', 'chainC1', 'genya nightbloom claws');
+  await auditFront('genya', 'clawrise', 'genya yaksha rise', 130);
+  await auditFront('genya', 'dashgrab', 'genya nightrunner seize');
+  await auditFront('genya', 'superrave', 'genya yaksha rave');
+  await auditFront('yukishiro', 'hp', 'yukishiro heavy cut');
+  await auditFront('yukishiro', 'iaidash', 'yukishiro crescent moon');
+  await auditFront('yukishiro', 'swallow', 'yukishiro swallow return');
+  await auditFront('yukishiro', 'snow', 'yukishiro fine snow');
+  await auditFront('yukishiro', 'phantom', 'yukishiro phantom advance');
+  await auditFront('yukishiro', 'supercut', 'yukishiro swallow requiem');
+  // The throw, at point blank with real keys.
+  await freshMatch('sosuke', 'enshin', 420, 504);
+  { const x0 = await evalJs(ws, `window.__game.p2.x`);
+    await key(ws, 'keyDown', 'KeyJ', 'j'); await key(ws, 'keyDown', 'KeyK', 'k'); await sleep(75);
+    await key(ws, 'keyUp', 'KeyJ', 'j'); await key(ws, 'keyUp', 'KeyK', 'k');
+    await sleep(700);
+    const end = await evalJs(ws, `(() => { const g = window.__game; return { x: Math.round(g.p2.x), hp: g.p2.hp }; })()`);
+    check('B4 knockback law: the throw slams the foe AWAY', end.x >= x0 - 8 && end.hp < 95, JSON.stringify(end)); }
+  // The BUILD 3 suck-in, reproduced as a test: dummy BEHIND the cyclone.
+  await freshMatch('sosuke', 'enshin', 700, 590);
+  { const x0 = await evalJs(ws, `window.__game.p2.x`);
+    await evalJs(ws, `window.__game.p1.startAttack('spin', { strength: 'L' });`);
+    await sleep(1700);
+    const endX = await evalJs(ws, `window.__game.p2.x`);
+    check('B4 knockback law: cyclone catching a foe BEHIND knocks him away backward (no suck-through)', endX <= x0 - 15, `${Math.round(x0)} -> ${Math.round(endX)}`); }
+
+  // B4-7. A blocked cyclone kick drops out of the sky at once.
+  await freshMatch('sosuke', 'enshin', 400, 530);
+  await key(ws, 'keyDown', 'ArrowRight', 'ArrowRight');
+  await evalJs(ws, `window.__game.p1.startAttack('spin', { strength: 'L' });`);
+  const spinDropped = await poll(`window.__game.p1.attack && window.__game.p1.attack.phase === 'fall'`, 1600);
+  await key(ws, 'keyUp', 'ArrowRight', 'ArrowRight');
+  check('B4 blocked cyclone kick drops out of the sky', !!spinDropped);
+
+  // B4-8. The punish law: after every special (whiffed or blocked), a
+  // scripted foe walks in and throws a heavy punch — it must connect
+  // while the attacker is still in recovery (hitFrame <= atkEndFrame,
+  // with a 10-frame grace for the wave super only).
+  const installPunisher = async (mode, waitFrames = 0, crouchBlock = false) => {
+    await evalJs(ws, `(() => { const g = window.__game;
+      if (!window.__origPlayer) window.__origPlayer = g.input.player.bind(g.input);
+      window.__punish = { mode: '${mode}', waitFrames: ${waitFrames}, crouchBlock: ${crouchBlock}, started: false, pressed: false, blocked: false, hitFrame: -1, atkEndFrame: -1, hp0: null };
+      g.input.player = (id, map, frame) => {
+        if (id !== 'p2' || g.phase !== 'fight' || !g.p2 || !g.p1) return window.__origPlayer(id, map, frame);
+        const ctl = { left: false, right: false, up: false, down: false, jumpPressed: false, lpPressed: false, lkPressed: false, hpPressed: false, hkPressed: false, history: [], frame, special: null };
+        const me = g.p2, foe = g.p1, P = window.__punish;
+        if (P.hp0 === null) P.hp0 = foe.hp;
+        if (foe.attack) P.started = true;
+        if (P.started && !foe.attack && P.atkEndFrame < 0) P.atkEndFrame = frame;
+        if (P.pressed && foe.hp < P.hp0 && P.hitFrame < 0) P.hitFrame = frame;
+        if (!P.started || P.pressed) return ctl;
+        const dist = Math.abs(foe.x - me.x);
+        const toward = foe.x > me.x ? 'right' : 'left';
+        const away = toward === 'right' ? 'left' : 'right';
+        if (P.mode === 'block') {
+          if (me.state === 'block') P.blocked = true;
+          // Keep guarding while any of the foe's shots are still in
+          // flight: the barrage's waves land ~14 frames apart with
+          // blockstun gaps between them, and walking into the gap
+          // eats the next wave (a real defender holds block until
+          // the last wave has passed, THEN punishes).
+          const wavesOut = g.projectiles.some((p) => p.owner === foe && (p.kind === 'pillar'
+            ? Math.abs(p.x - me.x) < 110 && p.hitCount < p.hits // a spent pillar is scenery
+            : Math.abs(p.x - me.x) < 300));
+          const stillBusy = me.state === 'block' || wavesOut || (!P.blocked && foe.attack && foe.attack.frame < 26);
+          if (stillBusy) { ctl[away] = true; if (P.crouchBlock) ctl.down = true; return ctl; }
+        }
+        if (P.mode === 'wait') {
+          const foeFrame = foe.attack ? foe.attack.frame : 999;
+          const foePhase = foe.attack ? foe.attack.phase : '';
+          if (foe.attack && foeFrame <= P.waitFrames && foePhase !== 'land' && foePhase !== 'recover') return ctl;
+        }
+        if (dist > 148) ctl[toward] = true;
+        else { ctl.hpPressed = true; P.pressed = true; }
+        return ctl;
+      };
+      return true; })()`);
+  };
+  const restorePlayer = async () => { await evalJs(ws, `(() => { const g = window.__game; if (window.__origPlayer) g.input.player = window.__origPlayer; return true; })()`); };
+  const punishCase = async (fid, kind, mode, dist, waitFrames, allowance, label, crouchBlock = false) => {
+    await freshMatch(fid, 'sosuke', 400, 400 + dist);
+    await installPunisher(mode, waitFrames, crouchBlock);
+    await evalJs(ws, `window.__game.p1.startAttack('${kind}');`);
+    let P = null;
+    { const t0 = Date.now();
+      while (Date.now() - t0 < 5000) {
+        P = await evalJs(ws, `window.__punish`);
+        if (P && P.hitFrame >= 0) break;
+        if (P && P.atkEndFrame >= 0 && P.pressed && Date.now() - t0 > 2500) break;
+        await sleep(60);
+      } }
+    await restorePlayer();
+    const ok = P && P.hitFrame >= 0 && P.atkEndFrame >= 0 && (P.hitFrame - P.atkEndFrame) <= allowance;
+    check(`B4 punish law: ${label}`, !!ok, JSON.stringify(P));
+  };
+  await punishCase('sosuke', 'dragon', 'block', 130, 0, 0, 'skybreaker blocked -> heavy punish', true);
+  await punishCase('sosuke', 'dragon', 'wait', 230, 16, 0, 'skybreaker whiffed -> heavy punish on the way down');
+  await punishCase('sosuke', 'fireball', 'block', 130, 0, 0, 'hado surge blocked point-blank -> punish the cast', true);
+  await punishCase('sosuke', 'spin', 'block', 130, 0, 0, 'cyclone blocked -> drops, heavy punish', true);
+  await punishCase('sosuke', 'super', 'block', 130, 0, 10, 'vacuum barrage blocked -> punish (small window)', true);
+  await punishCase('enshin', 'chainF1', 'wait', 225, 10, 0, 'flame chain 1 whiffed -> punish');
+  await punishCase('enshin', 'chainF3', 'wait', 235, 12, 0, 'flame chain 3 whiffed -> punish');
+  await punishCase('enshin', 'flamedp', 'wait', 230, 16, 0, 'flame rise whiffed -> heavy punish');
+  await punishCase('enshin', 'flykick', 'block', 130, 0, 0, 'crimson lotus blocked -> punish the landing');
+  await punishCase('enshin', 'pillarCast', 'block', 130, 0, 0, 'pillar cast blocked -> punish the cast', true);
+  await punishCase('genya', 'groundflame', 'block', 130, 0, 0, 'dark flame blocked point-blank -> punish', true);
+  await punishCase('genya', 'chainC1', 'wait', 220, 9, 0, 'nightbloom 1 whiffed -> punish');
+  await punishCase('genya', 'chainC3', 'wait', 230, 11, 0, 'nightbloom 3 whiffed -> punish');
+  await punishCase('genya', 'clawrise', 'wait', 230, 16, 0, 'yaksha rise whiffed -> heavy punish');
+  await punishCase('genya', 'dashgrab', 'wait', 430, 31, 0, 'nightrunner whiffed -> punish the skid');
+  await punishCase('genya', 'superrave', 'wait', 520, 36, 0, 'yaksha rave whiffed -> punish');
+  await punishCase('yukishiro', 'iaidash', 'block', 130, 0, 0, 'crescent moon blocked -> punish', true);
+  await punishCase('yukishiro', 'phantom', 'block', 130, 0, 0, 'phantom advance blocked -> punish', true);
+  await punishCase('yukishiro', 'swallow', 'wait', 230, 14, 0, 'swallow whiffed -> heavy punish');
+  await punishCase('yukishiro', 'snow', 'wait', 300, 20, 0, 'fine snow whiffed -> punish');
+  await punishCase('yukishiro', 'supercut', 'wait', 520, 36, 0, 'swallow requiem whiffed -> punish');
+
+  // B4-9. Yukishiro's buffs, as numbers.
+  await freshMatch('yukishiro', 'sosuke', 420, 900);
+  const yukiStats = await evalJs(ws, `(() => { const g = window.__game; const d = g.p1.def; g.p1.startAttack('lp'); const lpStartup = g.p1.attackData().startup; return { hp: d.maxHp, speed: d.speed, dpDmg: d.dpDmg, lpStartup }; })()`);
+  check('B4 yukishiro buffs: HP 93, walk 4.85, swallow 12 dmg, normals 1f faster', yukiStats.hp === 93 && yukiStats.speed === 4.85 && yukiStats.dpDmg === 12 && yukiStats.lpStartup === 3, JSON.stringify(yukiStats));
+
+  // B4-10. CPU-vs-CPU balance: the same brain drives both sides;
+  // Yukishiro must no longer be the roster's punching bag — and must
+  // not have been buffed into the top dog either.
+  const runCpuMatches = async (aId, bId, n) => {
+    await evalJs(ws, `(() => { const g = window.__game;
+      if (!window.__brainOrig) window.__brainOrig = g.input.player.bind(g.input);
+      window.__brain = (me, foe) => { const ctl = { left: false, right: false, up: false, down: false, jumpPressed: false, lpPressed: false, lkPressed: false, hpPressed: false, hkPressed: false, history: [], frame: g.time, special: null };
+        if (!me || !foe || me.busy || me.ko) return ctl;
+        const dist = Math.abs(foe.x - me.x); const dir = foe.x > me.x ? 'right' : 'left'; const away = dir === 'right' ? 'left' : 'right';
+        if (me.attack && me.attack.chainNext) { if (me.attack.hasHit || Math.random() < 0.5) ctl.lpPressed = true; return ctl; }
+        const r = Math.random();
+        // Defence (BUILD 4 fix): respect an attacking foe and incoming
+        // shots. The first brain walked into active hitboxes 78% of
+        // frames, which measured nothing but who has the longest
+        // active frames — Yukishiro "won" 20-0 without being hit.
+        const shotComing = g.projectiles.some((p) => p.owner === foe && Math.abs(p.x - me.x) < 280 && Math.sign(p.vx) === (me.x > foe.x ? 1 : -1));
+        if ((foe.state === 'attack' && dist < 300) || shotComing) {
+          if (r < 0.55) { ctl[away] = true; if (foe.crouching || shotComing) ctl.down = true; return ctl; }
+        }
+        if (me.meter >= 100 && dist > 180 && r < 0.35) { ctl.special = 'superKind'; return ctl; }
+        if (foe.state === 'jump' && dist < 230 && r < 0.4 && me.def.slots.dpP) { ctl.special = 'dpP'; return ctl; }
+        if (dist > 320) { if (r < 0.22) ctl.special = 'qcfP'; else ctl[dir] = true; return ctl; }
+        if (dist > 160) { if (r < 0.18) ctl.special = 'qcbK'; else if (r < 0.3) ctl.special = 'qcfP'; else if (r < 0.36 && me.def.slots.qcfK) ctl.special = 'qcfK'; else ctl[dir] = true; return ctl; }
+        if (r < 0.22) { ctl[away] = true; if (foe.crouching) ctl.down = true; }
+        else if (r < 0.34 && me.def.slots.qcbP) ctl.special = 'qcbP';
+        else if (r < 0.52) ctl.lpPressed = true;
+        else if (r < 0.7) ctl.hpPressed = true;
+        else if (r < 0.85) ctl.lkPressed = true;
+        else ctl.hkPressed = true;
+        return ctl; };
+      g.input.player = (id) => id === 'p1' ? window.__brain(g.p1, g.p2) : window.__brain(g.p2, g.p1);
+      return true; })()`);
+    let aWins = 0, bWins = 0, rounds = 0;
+    for (let i = 0; i < n; i++) {
+      const res = await evalJs(ws, `(() => { const g = window.__game; g.startMatch('${aId}', '${bId}', false); g.phase = 'fight'; g.phaseT = 0; g.banner = null;
+        let frames = 0;
+        while (g.phase !== 'matchEnd' && frames < 20000) { g.update(); frames++; }
+        return { r1: g.p1.roundsWon, r2: g.p2.roundsWon, frames }; })()`);
+      if (res) { rounds += res.r1 + res.r2; aWins += res.r1; bWins += res.r2; }
+    }
+    await evalJs(ws, `(() => { const g = window.__game; if (window.__brainOrig) g.input.player = window.__brainOrig; return true; })()`);
+    return { aWins, bWins, rounds };
+  };
+  // Balance verdict, measured honestly. Under one shared brain the
+  // roster is NOT symmetric, and the P1 seat itself is worth ~+0.10
+  // (mirror matches: Sosuke 0.69, Yukishiro 0.58), so every share
+  // below is seat-averaged. Yukishiro must be nobody's punching bag
+  // (>= 0.30 everywhere), go roughly even with Genya head-to-head,
+  // and stay within the roster's own counter-matchup ceiling.
+  const seatAvg = async (xId, foeId) => {
+    const a = await runCpuMatches(xId, foeId, 8);
+    const b = await runCpuMatches(foeId, xId, 8);
+    const rounds = a.rounds + b.rounds;
+    const xWins = a.aWins + b.bWins;
+    return { share: rounds ? xWins / rounds : 0, rounds, xWins };
+  };
+  // The ceiling for a counter matchup is set by the roster itself:
+  // Genya farms Enshin at ~0.85 seat-averaged (his ground flame goes
+  // under everything Enshin owns) — a pre-existing hard counter that
+  // has nothing to do with Yukishiro. Yukishiro, whose sword-ki is a
+  // designed hard counter to wave zoning, must not exceed that
+  // ceiling by more than 0.05 against anyone.
+  const counterCeiling = (await seatAvg('genya', 'enshin')).share;
+  for (const foeId of ['sosuke', 'enshin']) {
+    const y = await seatAvg('yukishiro', foeId);
+    check(`B4 balance: yukishiro vs ${foeId} — not bottom, within the roster's counter ceiling`,
+      y.rounds >= 15 && y.share >= 0.30 && y.share <= counterCeiling + 0.05,
+      `yuki ${y.share.toFixed(2)} vs ${foeId} (seat-averaged, ${y.rounds} rounds); roster counter ceiling genya-vs-enshin ${counterCeiling.toFixed(2)}`);
+  }
+  { const hh = await seatAvg('yukishiro', 'genya');
+    check('B4 balance: yukishiro vs genya head-to-head is competitive', hh.rounds >= 15 && hh.share >= 0.30 && hh.share <= 0.70,
+      `yuki share ${hh.share.toFixed(2)} seat-averaged over ${hh.rounds} rounds`); }
+
+  // Restore the Sosuke-vs-Enshin match the KO flow below expects.
+  await freshMatch('sosuke', 'enshin', 420, 860);
 
   // 7. KO + round flow: drop P2 to 6 HP through the test hook, land one real punch.
   await evalJs(ws, `window.__game.p2.hp = 6; window.__game.p2.ghostHp = 6;`);

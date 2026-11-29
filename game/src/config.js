@@ -1,4 +1,4 @@
-// Neon Clash DX — BUILD 3 configuration: arena, fighters, frame data.
+// Neon Clash DX — BUILD 4 configuration: arena, fighters, frame data.
 //
 // Four original fighters, each an homage to a classic arcade archetype
 // with its own identity, move set and super — no names, art or assets
@@ -23,7 +23,7 @@ export const ARENA_RIGHT = VIEW_W - 60;
 export const ROUND_TIME = 60;
 export const ROUNDS_TO_WIN = 2;
 export const GRAVITY = 0.8;
-export const BUILD = 'BUILD 3 · NEON CLASH DX';
+export const BUILD = 'BUILD 4 · NEON CLASH DX';
 
 // Move slots resolve through each fighter's `slots`: the same motions
 // (quarter-circle forward + punch, dragon-punch motion + punch,
@@ -49,8 +49,8 @@ export const FIGHTERS = [
     movesList: [
       { motion: '↓→ + P', name: 'HADO SURGE', note: 'energy wave — light slow, heavy fast' },
       { motion: '→↓→ + P', name: 'SKYBREAKER', note: 'rising anti-air, invincible at start' },
-      { motion: '↓← + K', name: 'CYCLONE KICK', note: 'airborne rush — L short, H far' },
-      { motion: '↓→ + HP · full meter', name: 'VACUUM HADO SURGE', note: 'giant wave, hits 3 times' },
+      { motion: '↓← + K', name: 'CYCLONE KICK', note: 'airborne rush — L short, H far · UNSAFE if blocked: it drops from the sky' },
+      { motion: '↓→ + HP · full meter', name: 'VACUUM HADO SURGE', note: 'three vacuum waves in a row — six hits of pressure' },
     ],
     taunt: 'My fist seeks the summit.',
   },
@@ -74,7 +74,7 @@ export const FIGHTERS = [
       { motion: '↓→ + P, then P, P', name: 'WILD FLAME CHAIN', note: 'three-stage rekka — press P to chase' },
       { motion: '→↓→ + P', name: 'DEMON FLAME RISE', note: 'flaming uppercut, huge damage' },
       { motion: '↓← + K', name: 'CRIMSON LOTUS KICK', note: 'diving overhead kick, crosses up' },
-      { motion: '↓→ + HP · full meter', name: 'SERPENT FLAME PILLAR', note: 'a pillar of fire erupts at the foe — 4 hits' },
+      { motion: '↓→ + HP · full meter', name: 'SERPENT FLAME PILLAR', note: 'a chain of flame pillars erupts across the stage, one after another' },
     ],
     taunt: 'Burning up — coming through!',
   },
@@ -97,7 +97,7 @@ export const FIGHTERS = [
     movesList: [
       { motion: '↓→ + P', name: 'DARK FLAME WAVE', note: 'violet fire that crawls along the ground' },
       { motion: '↓← + P, then P, P', name: 'NIGHTBLOOM CLAWS', note: 'three-stage claw rekka, ends in a slam' },
-      { motion: '↓→ + K', name: 'NIGHTRUNNER SEIZE', note: 'afterimage dash, unblockable grab' },
+      { motion: '↓→ + K', name: 'NIGHTRUNNER SEIZE', note: 'afterimage dash grab — ends by shoving the foe flying' },
       { motion: '→↓→ + P', name: 'YAKSHA RISE', note: 'rising claw anti-air' },
       { motion: '↓→ + HP · full meter', name: 'YAKSHA RAVE', note: 'dash-in claw frenzy, ends in a violet burst' },
     ],
@@ -114,17 +114,17 @@ export const FIGHTERS = [
     outfit: 'keikogi', top: '#dfe9f5', topLight: '#ffffff', topDark: '#aebfd6',
     pants: '#274a73', belt: '#f4f1e8',
     weapon: 'sword',
-    bulk: 0.92, speed: 4.7, backMul: 0.72, jump: 14.0,
-    punchRange: 118, kickRange: 150, swordRange: 168, dmgMul: 1.0, maxHp: 90,
-    dpDmg: 11,
+    bulk: 0.92, speed: 4.85, backMul: 0.72, jump: 14.0,
+    punchRange: 118, kickRange: 150, swordRange: 132, dmgMul: 0.95, maxHp: 93,
+    dpDmg: 12, fastNormals: 1,
     slots: { qcfP: 'iaidash', dpP: 'swallow', qcbK: 'phantom', qcbP: 'snow', qcfK: null, superKind: 'supercut' },
     moves: { qcfP: 'IAI: CRESCENT MOON', dpP: 'SWALLOW RETURN', qcbK: 'PHANTOM ADVANCE', qcbP: 'FINE SNOW SLASHES', superKind: 'SWALLOW REQUIEM' },
     movesList: [
-      { motion: '↓→ + P', name: 'IAI: CRESCENT MOON', note: 'dash draw-slash — longest reach' },
-      { motion: '→↓→ + P', name: 'SWALLOW RETURN', note: 'leaping arc slash, hunts jump-ins' },
+      { motion: '↓→ + P', name: 'IAI: CRESCENT MOON', note: 'dash draw-slash — longest reach, and the cut sends a sword-ki wave flying' },
+      { motion: '→↓→ + P', name: 'SWALLOW RETURN', note: 'leaping arc slash, hunts jump-ins · briefly invincible on the rise, with a rising sword-ki arc' },
       { motion: '↓← + K', name: 'PHANTOM ADVANCE', note: 'afterimage dash slash, slips shots' },
-      { motion: '↓← + P', name: 'FINE SNOW SLASHES', note: 'five advancing cuts, the last knocks down' },
-      { motion: '↓→ + HP · full meter', name: 'SWALLOW REQUIEM', note: 'dash-in aerial requiem of blades' },
+      { motion: '↓← + P', name: 'FINE SNOW SLASHES', note: 'five advancing cuts, the last knocks down · the first cut sends a sword-ki wave' },
+      { motion: '↓→ + HP · full meter', name: 'SWALLOW REQUIEM', note: 'a requiem of afterimage cuts, ending in one blinding flash' },
     ],
     taunt: 'Forgive me… the snow must fall.',
   },
@@ -143,8 +143,19 @@ export const CHAINS = { chainF1: 'chainF2', chainF2: 'chainF3', chainC1: 'chainC
 // (overhead — must guard standing), 'throw' (unblockable).
 // hard: hard knockdown. hitstop: freeze frames on contact.
 // step: forward glide (px/frame) during startup — rekka stages advance.
-// invuln: strike-invulnerable frames granted at move start.
+// invuln: strike-invulnerable frames granted at move start — BUILD 4
+// keeps these inside the rising family's startup segment only, so the
+// fall and the landing stay fully punishable.
+// landLag: extra landing recovery for the rising anti-air family
+// (BUILD 4: a whiffed uppercut is a free heavy punish, arcade-hard).
 // riseVy / riseVx: launch velocity of the rising anti-air family.
+//
+// BUILD 4 punish rule: every special's recovery is tuned so a blocked
+// or whiffed special leaves the attacker in recovery long enough for
+// the foe's heavy punch (8f startup) to connect — on-block frame
+// difference (hitstop-2 + blockstun - active - recovery) is -10 or
+// worse for every strike special; the dash/cast family is checked by
+// total duration instead (see the self-test's whiff-punish cases).
 export const ATTACKS = {
   lp:  { startup: 4,  active: 3, recovery: 8,  dmg: 5,  hitstun: 11, blockstun: 7,  kb: 3,   launch: 0,     level: 'mid', hard: false, hitstop: 3, chip: 0 },
   hp:  { startup: 8,  active: 4, recovery: 16, dmg: 9,  hitstun: 16, blockstun: 10, kb: 6,   launch: 0,     level: 'mid', hard: false, hitstop: 5, chip: 1 },
@@ -156,29 +167,29 @@ export const ATTACKS = {
   chk: { startup: 11, active: 4, recovery: 22, dmg: 9,  hitstun: 18, blockstun: 11, kb: 7,   launch: 0,     level: 'low', hard: true,  hitstop: 6, chip: 1 },
   // Sosuke — wave / rising fist / cyclone.
   fireball: { startup: 13, active: 1, recovery: 26, dmg: 0, hitstun: 14, blockstun: 9, kb: 5, launch: 0, level: 'mid', hard: false, hitstop: 4, chip: 1, weapon: 'fist' },
-  dragon:   { startup: 5,  active: 12, recovery: 14, dmg: 0, hitstun: 22, blockstun: 12, kb: 6, launch: -12.5, level: 'mid', hard: true, hitstop: 7, chip: 2, invuln: 9, riseVy: -14.2, riseVx: 2.3, weapon: 'fist' },
-  spin:     { startup: 8,  active: 60, recovery: 12, dmg: 0, hitstun: 13, blockstun: 9, kb: 5, launch: 0, level: 'mid', hard: false, hitstop: 5, chip: 1, weapon: 'fist' },
-  super:    { startup: 16, active: 1, recovery: 30, dmg: 10, hitstun: 20, blockstun: 12, kb: 8, launch: -5, level: 'mid', hard: true, hitstop: 9, chip: 3, weapon: 'fist' },
+  dragon:   { startup: 5,  active: 12, recovery: 14, dmg: 0, hitstun: 22, blockstun: 12, kb: 6, launch: -12.5, level: 'mid', hard: true, hitstop: 7, chip: 2, invuln: 7, landLag: 10, riseVy: -14.2, riseVx: 2.3, weapon: 'fist' },
+  spin:     { startup: 8,  active: 60, recovery: 26, dmg: 0, hitstun: 13, blockstun: 9, kb: 5, launch: 0, level: 'mid', hard: false, hitstop: 5, chip: 1, weapon: 'fist' },
+  super:    { startup: 16, active: 1, recovery: 56, dmg: 6, hitstun: 20, blockstun: 12, kb: 8, launch: -5, level: 'mid', hard: true, hitstop: 9, chip: 2, weapon: 'fist' },
   // Enshin — flame rekka / flame rise / diving kick / pillar cast.
-  chainF1: { startup: 7, active: 3, recovery: 13, dmg: 7, hitstun: 13, blockstun: 8, kb: 3, launch: 0, level: 'mid', hard: false, hitstop: 4, chip: 0, step: 5.5, weapon: 'flame' },
-  chainF2: { startup: 6, active: 3, recovery: 13, dmg: 7, hitstun: 13, blockstun: 8, kb: 3, launch: 0, level: 'mid', hard: false, hitstop: 4, chip: 0, step: 5.0, weapon: 'flame' },
-  chainF3: { startup: 8, active: 4, recovery: 19, dmg: 9, hitstun: 18, blockstun: 10, kb: 6, launch: -7, level: 'mid', hard: true, hitstop: 6, chip: 1, step: 4.0, weapon: 'flame' },
-  flamedp: { startup: 5, active: 12, recovery: 15, dmg: 0, hitstun: 22, blockstun: 12, kb: 6, launch: -12, level: 'mid', hard: true, hitstop: 7, chip: 2, invuln: 6, riseVy: -13.6, riseVx: 2.0, weapon: 'flame' },
-  flykick: { startup: 9, active: 34, recovery: 13, dmg: 11, hitstun: 18, blockstun: 10, kb: 7, launch: -5, level: 'high', hard: false, hitstop: 7, chip: 1, weapon: 'flame' },
-  pillarCast: { startup: 18, active: 1, recovery: 30, dmg: 0, hitstun: 14, blockstun: 9, kb: 5, launch: 0, level: 'mid', hard: false, hitstop: 5, chip: 1, weapon: 'flame' },
+  chainF1: { startup: 7, active: 3, recovery: 17, dmg: 7, hitstun: 13, blockstun: 8, kb: 3, launch: 0, level: 'mid', hard: false, hitstop: 4, chip: 0, step: 5.5, weapon: 'flame' },
+  chainF2: { startup: 6, active: 3, recovery: 17, dmg: 7, hitstun: 13, blockstun: 8, kb: 3, launch: 0, level: 'mid', hard: false, hitstop: 4, chip: 0, step: 5.0, weapon: 'flame' },
+  chainF3: { startup: 8, active: 4, recovery: 21, dmg: 9, hitstun: 18, blockstun: 10, kb: 6, launch: -7, level: 'mid', hard: true, hitstop: 6, chip: 1, step: 4.0, weapon: 'flame' },
+  flamedp: { startup: 5, active: 12, recovery: 15, dmg: 0, hitstun: 22, blockstun: 12, kb: 6, launch: -12, level: 'mid', hard: true, hitstop: 7, chip: 2, invuln: 7, landLag: 10, riseVy: -13.6, riseVx: 2.0, weapon: 'flame' },
+  flykick: { startup: 9, active: 34, recovery: 20, dmg: 11, hitstun: 18, blockstun: 10, kb: 7, launch: -5, level: 'high', hard: false, hitstop: 7, chip: 1, weapon: 'flame' },
+  pillarCast: { startup: 18, active: 1, recovery: 40, dmg: 0, hitstun: 14, blockstun: 9, kb: 5, launch: 0, level: 'mid', hard: false, hitstop: 5, chip: 1, weapon: 'flame' },
   // Genya — ground flame / claw rekka / rising claw / dash grab / rave.
   groundflame: { startup: 12, active: 1, recovery: 24, dmg: 0, hitstun: 14, blockstun: 9, kb: 5, launch: 0, level: 'mid', hard: false, hitstop: 4, chip: 1, weapon: 'claw' },
-  chainC1: { startup: 6, active: 3, recovery: 12, dmg: 6, hitstun: 12, blockstun: 7, kb: 3, launch: 0, level: 'mid', hard: false, hitstop: 4, chip: 0, step: 5.0, weapon: 'claw' },
-  chainC2: { startup: 6, active: 3, recovery: 12, dmg: 6, hitstun: 12, blockstun: 7, kb: 3, launch: 0, level: 'mid', hard: false, hitstop: 4, chip: 0, step: 5.0, weapon: 'claw' },
-  chainC3: { startup: 7, active: 4, recovery: 17, dmg: 8, hitstun: 16, blockstun: 9, kb: 6, launch: 0, level: 'mid', hard: true, hitstop: 6, chip: 1, step: 4.0, weapon: 'claw' },
-  clawrise: { startup: 5, active: 11, recovery: 15, dmg: 0, hitstun: 20, blockstun: 11, kb: 6, launch: -11.5, level: 'mid', hard: true, hitstop: 7, chip: 2, invuln: 6, riseVy: -13.8, riseVx: 2.2, weapon: 'claw' },
-  dashgrab: { startup: 5, active: 26, recovery: 16, dmg: 0, hitstun: 0, blockstun: 0, kb: 0, launch: 0, level: 'throw', hard: true, hitstop: 4, chip: 0, weapon: 'claw' },
+  chainC1: { startup: 6, active: 3, recovery: 16, dmg: 6, hitstun: 12, blockstun: 7, kb: 3, launch: 0, level: 'mid', hard: false, hitstop: 4, chip: 0, step: 5.0, weapon: 'claw' },
+  chainC2: { startup: 6, active: 3, recovery: 16, dmg: 6, hitstun: 12, blockstun: 7, kb: 3, launch: 0, level: 'mid', hard: false, hitstop: 4, chip: 0, step: 5.0, weapon: 'claw' },
+  chainC3: { startup: 7, active: 4, recovery: 19, dmg: 8, hitstun: 16, blockstun: 9, kb: 6, launch: 0, level: 'mid', hard: true, hitstop: 6, chip: 1, step: 4.0, weapon: 'claw' },
+  clawrise: { startup: 5, active: 11, recovery: 15, dmg: 0, hitstun: 20, blockstun: 11, kb: 6, launch: -11.5, level: 'mid', hard: true, hitstop: 7, chip: 2, invuln: 7, landLag: 10, riseVy: -13.8, riseVx: 2.2, weapon: 'claw' },
+  dashgrab: { startup: 5, active: 26, recovery: 18, dmg: 0, hitstun: 0, blockstun: 0, kb: 0, launch: 0, level: 'throw', hard: true, hitstop: 4, chip: 0, weapon: 'claw' },
   superrave: { startup: 6, active: 30, recovery: 20, dmg: 0, hitstun: 0, blockstun: 0, kb: 0, launch: 0, level: 'throw', hard: true, hitstop: 5, chip: 0, weapon: 'claw' },
   // Yukishiro — iaido dash slash / swallow / phantom / fine snow / requiem.
-  iaidash: { startup: 6, active: 5, recovery: 14, dmg: 10, hitstun: 15, blockstun: 9, kb: 6, launch: 0, level: 'mid', hard: false, hitstop: 6, chip: 1, weapon: 'sword' },
-  swallow: { startup: 5, active: 12, recovery: 15, dmg: 0, hitstun: 20, blockstun: 11, kb: 6, launch: -12, level: 'mid', hard: true, hitstop: 7, chip: 2, invuln: 7, riseVy: -12.8, riseVx: 3.6, weapon: 'sword' },
-  phantom: { startup: 8, active: 5, recovery: 13, dmg: 9, hitstun: 14, blockstun: 8, kb: 5, launch: 0, level: 'mid', hard: false, hitstop: 6, chip: 1, weapon: 'sword' },
-  snow:    { startup: 9, active: 30, recovery: 16, dmg: 3, hitstun: 10, blockstun: 6, kb: 2, launch: 0, level: 'mid', hard: false, hitstop: 4, chip: 0, weapon: 'sword' },
+  iaidash: { startup: 6, active: 5, recovery: 14, dmg: 11, hitstun: 15, blockstun: 9, kb: 6, launch: 0, level: 'mid', hard: false, hitstop: 6, chip: 1, weapon: 'sword' },
+  swallow: { startup: 5, active: 12, recovery: 15, dmg: 0, hitstun: 20, blockstun: 11, kb: 6, launch: -12, level: 'mid', hard: true, hitstop: 7, chip: 2, invuln: 10, landLag: 10, riseVy: -12.8, riseVx: 3.6, weapon: 'sword' },
+  phantom: { startup: 8, active: 5, recovery: 13, dmg: 10, hitstun: 14, blockstun: 8, kb: 5, launch: 0, level: 'mid', hard: false, hitstop: 6, chip: 1, weapon: 'sword' },
+  snow:    { startup: 9, active: 30, recovery: 18, dmg: 4, hitstun: 10, blockstun: 6, kb: 2, launch: 0, level: 'mid', hard: false, hitstop: 4, chip: 0, weapon: 'sword' },
   supercut: { startup: 6, active: 30, recovery: 20, dmg: 0, hitstun: 0, blockstun: 0, kb: 0, launch: 0, level: 'throw', hard: true, hitstop: 5, chip: 0, weapon: 'sword' },
   throw:   { startup: 3, active: 2, recovery: 16, dmg: 11, hitstun: 24, blockstun: 0, kb: 11, launch: -5, level: 'throw', hard: true, hitstop: 6, chip: 0 },
 };

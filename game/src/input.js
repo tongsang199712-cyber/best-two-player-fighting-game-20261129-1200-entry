@@ -102,6 +102,15 @@ export class Input {
 // Does `history` contain the relative motion `seq` (tokens like 'D',
 // 'DF', 'F', 'B', 'DB') in order, finished recently? Directions are
 // relative to `facing`: F is toward the foe, B away, D down.
+//
+// BUILD 4 window: a real human quarter-circle on a keyboard takes
+// 25–35 frames end to end (BUILD 3's 20-frame scan threw the first
+// direction away and the move simply never came out — the "Enshin
+// can't do specials" bug). Entries up to 34 frames old count, matched
+// elements must sit within 16 frames of each other (a wider gap
+// restarts the match, so a direction held long ago cannot complete a
+// motion by accident), and the final element must land within 10
+// frames of the button press.
 export function matchMotion(history, frame, facing, seq) {
   const F = facing === 1 ? 'E' : 'W';
   const B = facing === 1 ? 'W' : 'E';
@@ -119,9 +128,33 @@ export function matchMotion(history, frame, facing, seq) {
   });
   let need = 0;
   let lastT = -999;
+  let prevT = -999;
   for (const e of history) {
-    if (frame - e.t > 20) continue;
-    if (e.d === abs[need]) { need++; lastT = e.t; if (need === abs.length) break; }
+    if (frame - e.t > 34) continue;
+    if (need > 0 && e.t - prevT > 16) need = 0; // stale partial motion: restart here
+    if (e.d === abs[need]) {
+      need++;
+      prevT = e.t;
+      lastT = e.t;
+      if (need === abs.length) break;
+    }
   }
-  return need === abs.length && frame - lastT <= 9;
+  return need === abs.length && frame - lastT <= 10;
+}
+
+// BUILD 4: the keyboard ROLL dragon punch — hold toward, then roll to
+// down-toward (→, ↘) and press punch. The strict matcher wants a bare
+// ↓ between the two, which a rolling keyboard input never produces, so
+// rolled uppercuts never came out. Accept the roll when F and DF are
+// the last two direction entries, close together and fresh. (A
+// quarter-circle ends in a bare F, so this cannot steal fireballs.)
+export function matchDpRoll(history, frame, facing) {
+  const F = facing === 1 ? 'E' : 'W';
+  const DF = facing === 1 ? 'SE' : 'SW';
+  const recent = history.filter((e) => frame - e.t <= 34);
+  if (recent.length < 2) return false;
+  const last = recent[recent.length - 1];
+  const prev = recent[recent.length - 2];
+  return prev.d === F && last.d === DF &&
+    frame - last.t <= 10 && last.t - prev.t <= 14;
 }

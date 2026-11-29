@@ -29,7 +29,7 @@ import {
   METER_PER_BLOCK, METER_PER_HIT_DEALT, METER_PER_HIT_TAKEN,
   SPIN_HOVER, SPIN_RISE_VY, SPIN_TRAVEL, THROW_RANGE,
 } from './config.js';
-import { matchMotion } from './input.js';
+import { matchMotion, matchDpRoll } from './input.js';
 
 export const BODY_W = 96;
 export const BODY_H = 198;
@@ -39,31 +39,48 @@ const GETUP_FRAMES = 16;
 
 const DRAGON_LIKE = ['dragon', 'flamedp', 'swallow', 'clawrise'];
 const CAST_KINDS = ['fireball', 'groundflame', 'super', 'pillarCast'];
-const DASH_SLASH = { iaidash: 15.0, phantom: 13.5 };
+const DASH_SLASH = { iaidash: 16.5, phantom: 13.5 };
 const DASH_CINE = ['dashgrab', 'superrave', 'supercut'];
 export const SUPER_KINDS = ['super', 'pillarCast', 'superrave', 'supercut'];
 const PUNCH_KINDS = new Set(['lp', 'hp', 'clp', 'chp']);
+export const NORMAL_KINDS = ['lp', 'hp', 'lk', 'hk', 'clp', 'clk', 'chp', 'chk'];
+
+// Can this fighter's strike swat an incoming projectile out of the air
+// (BUILD 4)? Elemental / weapon strikes can — the swordsman's cuts and
+// sword-ki, the flame fists and feet, the violet claws, normals
+// included. The bare-fisted wave artist breaks shots with his specials
+// only. Super projectiles are never swatted (they plough through).
+export function breaksProjectile(attacker, att) {
+  if (!att) return false;
+  if (att.weapon === 'sword' || att.weapon === 'flame' || att.weapon === 'claw') return true;
+  return !NORMAL_KINDS.includes(att.kind);
+}
 
 // Scripted cinematic hits for the dash-grab family. `at` is frames after
-// the grab connects; the final step releases the foe.
+// the grab connects; the final step releases the foe. `release:
+// 'pushfly'` (BUILD 4) ends the hold by shoving the foe flying AWAY
+// from the attacker while the attacker steps in behind the shove —
+// never toward, never through. A step's `flash` fires a full-screen
+// flash of that colour on the finisher.
 const CINE = {
   dashgrab: {
-    dashSpeed: 11.5, dur: 32, endKb: 7,
+    dashSpeed: 11.5, dur: 32, endKb: 11, release: 'pushfly', stepIn: 30,
     steps: [{ at: 4, dmg: 4 }, { at: 12, dmg: 4 }, { at: 20, dmg: 7, burst: true }],
   },
   superrave: {
-    dashSpeed: 12.5, dur: 58, endKb: 9,
+    dashSpeed: 12.5, dur: 72, endKb: 9,
     steps: [
       { at: 5, dmg: 3 }, { at: 11, dmg: 3 }, { at: 17, dmg: 3 }, { at: 23, dmg: 3 },
-      { at: 29, dmg: 3 }, { at: 35, dmg: 3 }, { at: 41, dmg: 3 },
-      { at: 50, dmg: 13, burst: true },
+      { at: 29, dmg: 3 }, { at: 35, dmg: 3 }, { at: 41, dmg: 3 }, { at: 47, dmg: 3 },
+      { at: 62, dmg: 10, burst: true, flash: '#e08cff' },
     ],
   },
   supercut: {
-    dashSpeed: 12.5, dur: 52, endKb: 8, air: true,
+    dashSpeed: 12.5, dur: 58, endKb: 8, air: true,
     steps: [
-      { at: 4, dmg: 5 }, { at: 12, dmg: 5 }, { at: 19, dmg: 5 },
-      { at: 26, dmg: 5 }, { at: 33, dmg: 5 }, { at: 44, dmg: 12, burst: true, slam: true },
+      { at: 4, dmg: 4 }, { at: 11, dmg: 4 }, { at: 18, dmg: 4 },
+      { at: 25, dmg: 4 }, { at: 32, dmg: 4 }, { at: 39, dmg: 4 },
+      { at: 50, dmg: 8, burst: true, slam: true, flash: '#d8f4ff' },
     ],
   },
 };
@@ -95,6 +112,7 @@ export class Fighter {
     this.meter = 0;
     this.roundsWon = 0;
     this.attack = null; // { kind, frame, hasHit, hitCount, lastHitF, air, phase, strength, chainNext, cineT }
+    this.chainGrace = null; // BUILD 4: rekka window that outlives the move by a few frames
     this.walkPhase = 0;
     this.isBlocking = false;
     this.blockLow = false;
@@ -147,6 +165,11 @@ export class Fighter {
     const base = ATTACKS[this.attack.kind];
     const d = { ...base };
     const k = this.attack.kind;
+    // Yukishiro's iaido is a beat quicker than the rest of the roster:
+    // his normal strikes start 1f sooner (BUILD 4 buff).
+    if (this.def.fastNormals && NORMAL_KINDS.includes(k)) {
+      d.startup = Math.max(2, d.startup - this.def.fastNormals);
+    }
     if (k === 'fireball' || k === 'groundflame') d.dmg = this.def.projDmg;
     else if (DRAGON_LIKE.includes(k)) d.dmg = this.def.dpDmg;
     else if (k === 'spin') {
@@ -163,6 +186,9 @@ export class Fighter {
     if (!d.weapon) {
       if (this.def.weapon === 'sword') d.weapon = 'sword';
       else if (PUNCH_KINDS.has(k)) d.weapon = this.def.weapon;
+      // Enshin's flame wreathe his feet as much as his fists (the
+      // user's rule: flame punches AND kicks swat projectiles).
+      else if (this.def.weapon === 'flame') d.weapon = 'flame';
       else d.weapon = 'fist';
     }
     if (this.attack.air) d.level = 'high'; // jumping attacks are overheads
@@ -188,7 +214,7 @@ export class Fighter {
     } else if (k === 'flykick') {
       reach = 126; yTop = this.y - 122; h = 86;
     } else if (k === 'iaidash' || k === 'phantom') {
-      reach = 152; yTop = this.y - 172; h = 112;
+      reach = 142; yTop = this.y - 172; h = 112;
     } else if (k === 'snow') {
       reach = 134; yTop = this.y - 166; h = 104;
     } else if (k.startsWith('chain')) {
@@ -230,10 +256,13 @@ export class Fighter {
       strength: opts.strength || 'L',
       chainNext: CHAINS[kind] || null,
       cineT: 0,
+      bufferedPunch: false, // BUILD 4: a rekka follow-up pressed early
+      spawnCount: 0,        // BUILD 4: multi-spawn casts (the super)
     };
     this.state = 'attack';
     this.stateT = 0;
     this.isBlocking = false;
+    this.chainGrace = null;
     if (!opts.air) this.vx = 0;
     if (a && a.invuln) this.invulnT = Math.max(this.invulnT, a.invuln);
     if (SUPER_KINDS.includes(kind)) this.meter = 0;
@@ -258,6 +287,13 @@ export class Fighter {
   receiveHit(att, attacker, fx) {
     if (this.ko || this.state === 'down' || this.state === 'getup' ||
         this.state === 'held' || this.invulnT > 0) return 'whiff';
+    // BUILD 4 knockback law: the victim always flies AWAY from the
+    // attacker's body, judged by where the victim actually stands —
+    // never toward the attacker, never through him. (BUILD 3 derived
+    // the direction from the attacker's facing alone, so the cyclone
+    // kick's centred hitbox SUCKED a foe standing behind the attacker
+    // straight through him.)
+    const kbDir = this.x === attacker.x ? attacker.facing : (this.x > attacker.x ? 1 : -1);
     const guarding = this.isBlocking && this.onGround && att.level !== 'throw';
     const guardWorks = guarding && (
       att.level === 'mid' ||
@@ -267,14 +303,14 @@ export class Fighter {
       this.hp = Math.max(0, this.hp - att.chip);
       this.meter = Math.min(100, this.meter + METER_PER_BLOCK);
       attacker.meter = Math.min(100, attacker.meter + METER_PER_BLOCK);
-      this.vx = att.kb * 0.55 * attacker.facing;
+      this.vx = att.kb * 0.55 * kbDir;
       this.state = 'block';
       this.stateT = 0;
       this.blockstun = att.blockstun;
       this.flash = 3;
       this.attack = null;
       fx.hitstop(Math.max(1, att.hitstop - 2));
-      this.cornerPush(att, attacker, true);
+      this.cornerPush(att, attacker, true, kbDir);
       if (this.hp <= 0) this.doKo(attacker, fx);
       return 'block';
     }
@@ -301,28 +337,28 @@ export class Fighter {
       this.hitstun = att.hitstun;
       this.landHard = !!att.hard;
       this.vy = att.launch || -6.5;
-      this.vx = att.kb * attacker.facing;
+      this.vx = att.kb * kbDir;
       this.onGround = false;
     } else if (att.hard) {
       // A grounded hard hit (a sweep) puts the defender straight down.
       this.state = 'down';
       this.stateT = 0;
-      this.vx = att.kb * attacker.facing;
+      this.vx = att.kb * kbDir;
     } else {
       this.state = 'hit';
       this.stateT = 0;
       this.hitstun = att.hitstun;
       this.landHard = false;
-      this.vx = att.kb * attacker.facing;
+      this.vx = att.kb * kbDir;
     }
-    this.cornerPush(att, attacker, false);
+    this.cornerPush(att, attacker, false, kbDir);
     return 'hit';
   }
 
   // Corner push: if this defender is already pinned to the wall in the
   // push direction, the attacker takes the pushback instead.
-  cornerPush(att, attacker, blocked) {
-    const dir = attacker.facing;
+  cornerPush(att, attacker, blocked, kbDir = attacker.facing) {
+    const dir = kbDir;
     const half = this.width / 2;
     const pinned = dir === 1
       ? this.x + half >= ARENA_RIGHT - 1.5
@@ -353,6 +389,7 @@ export class Fighter {
     if (this.invulnT > 0) this.invulnT--;
     if (this.comboT > 0) { this.comboT--; if (this.comboT === 0) this.combo = 0; }
     if (this.dashT > 0) this.dashT--;
+    if (this.chainGrace) { this.chainGrace.t--; if (this.chainGrace.t <= 0) this.chainGrace = null; }
 
     if (this.state === 'held') return; // the cinematic script owns the body
 
@@ -422,6 +459,17 @@ export class Fighter {
     this.isBlocking = heldAway && !ctl.jumpPressed;
     this.blockLow = this.isBlocking && !!ctl.down;
 
+    // Rekka grace (BUILD 4): a follow-up pressed in the first frames
+    // after a chain stage ends still chains. Human re-presses land
+    // right on that boundary; without this they decay into a plain
+    // punch and the rekka "never comes out".
+    if (this.chainGrace && (ctl.lpPressed || ctl.hpPressed)) {
+      const g = this.chainGrace;
+      this.chainGrace = null;
+      fx.sound(castSound(g.next));
+      this.startAttack(g.next, { strength: g.strength });
+      return;
+    }
     // Specials first (they consume the button press).
     if (this.trySpecials(ctl, fx)) return;
     // Throw: light punch + light kick together at point blank.
@@ -500,9 +548,13 @@ export class Fighter {
     } else {
       const h = ctl.history || [];
       const f = ctl.frame || 0;
-      const qcf = () => matchMotion(h, f, this.facing, ['D', 'DF', 'F']) || matchMotion(h, f, this.facing, ['D', 'F']);
-      const qcb = () => matchMotion(h, f, this.facing, ['D', 'DB', 'B']) || matchMotion(h, f, this.facing, ['D', 'B']);
-      const dp = () => matchMotion(h, f, this.facing, ['F', 'D', 'DF']) || matchMotion(h, f, this.facing, ['F', 'D', 'F']);
+      // BUILD 4 forgiveness: a motion may end on the diagonal (pressing
+      // the button while still holding DF/DB counts — the BUILD 3
+      // matcher demanded the final bare direction), and the dragon
+      // punch also accepts the keyboard roll →, ↘ (matchDpRoll).
+      const qcf = () => matchMotion(h, f, this.facing, ['D', 'DF', 'F']) || matchMotion(h, f, this.facing, ['D', 'F']) || matchMotion(h, f, this.facing, ['D', 'DF']);
+      const qcb = () => matchMotion(h, f, this.facing, ['D', 'DB', 'B']) || matchMotion(h, f, this.facing, ['D', 'B']) || matchMotion(h, f, this.facing, ['D', 'DB']);
+      const dp = () => matchMotion(h, f, this.facing, ['F', 'D', 'DF']) || matchMotion(h, f, this.facing, ['F', 'D', 'F']) || matchDpRoll(h, f, this.facing);
       if (punch && ctl.hpPressed && this.meter >= 100 && qcf()) kind = slots.superKind;
       else if (punch && dp()) kind = slots.dpP;
       else if (punch && qcf()) kind = slots.qcfP;
@@ -533,14 +585,17 @@ export class Fighter {
 
   updateAttack(ctl, foe, fx) {
     const atk = this.attack;
-    const a = ATTACKS[atk.kind];
+    const a = this.attackData();
     atk.frame++;
     const k = atk.kind;
 
-    // Rekka follow-up: punch pressed again after the strike's active
-    // frames chains into the next stage.
-    if (atk.chainNext && atk.frame >= a.startup + a.active - 1 &&
-        (ctl.lpPressed || ctl.hpPressed)) {
+    // Rekka follow-up (BUILD 4): a punch pressed at ANY point during
+    // the current stage is buffered, and the chain fires the moment
+    // the follow-up window opens. BUILD 3 only honoured a press inside
+    // a 14-frame window late in a 23-frame move, so real players'
+    // follow-ups were eaten and the rekka "never came out".
+    if (atk.chainNext && (ctl.lpPressed || ctl.hpPressed)) atk.bufferedPunch = true;
+    if (atk.chainNext && atk.bufferedPunch && atk.frame >= a.startup + a.active - 2) {
       const next = atk.chainNext;
       fx.sound(castSound(next));
       this.startAttack(next, { strength: atk.strength });
@@ -548,10 +603,14 @@ export class Fighter {
     }
 
     if (CAST_KINDS.includes(k)) {
-      if (atk.frame === a.startup && !atk.spawned) {
+      // The wave super (BUILD 4) is a barrage: three vacuum waves,
+      // one every 14 frames, not a single fat shot.
+      const spawns = k === 'super' ? 3 : 1;
+      if (atk.spawnCount < spawns && atk.frame >= a.startup + atk.spawnCount * 14) {
+        atk.spawnCount++;
         atk.spawned = true;
         if (k === 'pillarCast') {
-          fx.spawnPillar(this, foe.x);
+          fx.spawnPillarSeries(this, foe.x);
           fx.sound('flameCast');
         } else {
           fx.spawnProjectile(this, k, atk.strength);
@@ -566,11 +625,13 @@ export class Fighter {
         this.vy = a.riseVy;
         this.vx = this.facing * a.riseVx;
         this.onGround = false;
+        // Swallow Return's rising cut throws a diagonal sword-ki arc.
+        if (k === 'swallow') fx.spawnSwordWave(this, -6.5);
       }
       const wasAir = !this.onGround;
       this.applyPhysics();
       if (atk.phase === 'air' && wasAir && this.onGround) atk.phase = 'land';
-      if (atk.phase === 'land' && atk.frame > a.startup + a.active + a.recovery + 16) {
+      if (atk.phase === 'land' && atk.frame > a.startup + a.active + a.recovery + 16 + (a.landLag || 0)) {
         this.attack = null;
         this.setState('idle');
       }
@@ -586,6 +647,11 @@ export class Fighter {
       return;
     } else if (DASH_SLASH[k]) {
       // Iaido / phantom dash: crouch, surge, slash, glide out.
+      // The Crescent Moon's cut throws a sword-ki wave (BUILD 4).
+      if (k === 'iaidash' && atk.frame === a.startup && !atk.spawned) {
+        atk.spawned = true;
+        fx.spawnSwordWave(this, 0);
+      }
       if (atk.frame >= a.startup - 3 && atk.frame <= a.startup + a.active + 8) {
         this.vx = this.facing * DASH_SLASH[k];
       } else if (atk.frame > a.startup + a.active + 8) {
@@ -601,6 +667,8 @@ export class Fighter {
       if (a.step && atk.frame <= a.startup) this.vx = this.facing * a.step;
       if (k === 'snow' && atk.frame >= a.startup && atk.frame < a.startup + a.active) {
         this.vx = this.facing * 1.8; // the cuts advance
+        // The first cut sends a sword-ki wave ahead of the blades.
+        if (!atk.spawned) { atk.spawned = true; fx.spawnSwordWave(this, 0); }
       }
       if (atk.frame === a.startup && !atk.air && !a.step) this.vx = this.facing * 1.6;
       this.applyPhysics();
@@ -612,6 +680,7 @@ export class Fighter {
     }
     const total = a.startup + a.active + a.recovery;
     if (atk.frame >= total) {
+      if (atk.chainNext) this.chainGrace = { next: atk.chainNext, t: 7, strength: atk.strength };
       this.attack = null;
       this.setState(this.onGround ? 'idle' : 'jump');
     }
@@ -707,6 +776,7 @@ export class Fighter {
       if (contact) {
         atk.phase = 'cine';
         atk.cineT = 0;
+        atk.holdOff = foe.x - this.x; // pin him exactly where he was caught
         this.vx = 0;
         foe.state = 'held';
         foe.stateT = 0;
@@ -726,8 +796,11 @@ export class Fighter {
     }
     if (atk.phase === 'cine') {
       atk.cineT++;
-      // Hold the foe in front of the attacker for the whole script.
-      foe.x = this.x + this.facing * 58;
+      // Hold the foe where the grab caught him for the whole script.
+      // (BUILD 4 fix: pinning at a fixed +58 dragged him ~18px TOWARD
+      // the attacker on connect — a grab must never pull the victim
+      // inward; the knockback law starts at the catch itself.)
+      foe.x = this.x + (atk.holdOff !== undefined ? atk.holdOff : this.facing * 58);
       foe.y = cine.air ? GROUND_Y - 96 : GROUND_Y;
       foe.facing = -this.facing;
       for (const step of cine.steps) {
@@ -742,12 +815,30 @@ export class Fighter {
             fx.sound(this.def.weapon === 'sword' ? 'swordHit'
               : this.def.weapon === 'claw' ? 'clawHit' : 'punch');
           }
+          if (step.flash) fx.flash(step.flash); // the finisher's full-screen flash
         }
       }
       if (atk.cineT >= cine.dur) {
-        // Release: the foe slams down into a hard knockdown.
+        // Release. 'pushfly' (BUILD 4, the Nightrunner Seize): the foe
+        // is SHOVED flying away from the attacker, who steps in behind
+        // the shove. The air cinematics slam the foe down out of the
+        // sky; the rest slam him down where he stands.
         if (!foe.ko) {
-          if (cine.air) {
+          if (cine.release === 'pushfly') {
+            foe.state = 'hit';
+            foe.stateT = 0;
+            foe.vy = -5.5;
+            foe.vx = cine.endKb * this.facing;
+            foe.onGround = false;
+            foe.landHard = true;
+            const half = this.width / 2;
+            this.x += this.facing * (cine.stepIn || 0);
+            this.x = Math.max(ARENA_LEFT + half, Math.min(ARENA_RIGHT - half, this.x));
+            // Launch from outside body-contact distance: stepping in
+            // first would leave the pair overlapping, and separation
+            // would shove the attacker back out, eating the step-in.
+            foe.x = this.x + this.facing * 92;
+          } else if (cine.air) {
             foe.state = 'hit';
             foe.stateT = 0;
             foe.vy = 6.5;
@@ -809,6 +900,10 @@ export class Fighter {
   // overlap, clamp, then whoever is not pinned to a wall takes the rest
   // — corner push for body contact.
   separateFrom(foe) {
+    // A cinematic hold owns both positions: the foe is pinned inside
+    // minDist on purpose, and splitting the overlap every frame would
+    // ratchet the pair backwards across the stage during the hold.
+    if (this.state === 'held' || foe.state === 'held') return;
     const minDist = (this.width + foe.width) / 2 - 6;
     if (Math.abs(foe.x - this.x) >= minDist || Math.abs(this.y - foe.y) >= 120) return;
     const dir = foe.x >= this.x ? 1 : -1;
@@ -865,6 +960,12 @@ export function resolveHits(a, b, fx) {
     att.kind = kind;
     const result = def.receiveHit(att, atk, fx);
     if (result === 'whiff') continue;
+    // BUILD 4: a BLOCKED cyclone kick drops straight out of the sky
+    // into its long landing recovery — the free punish the BUILD 3
+    // version never gave (it just kept spinning through the guard).
+    if (kind === 'spin' && result === 'block' && atk.attack.phase === 'travel') {
+      atk.attack.phase = 'fall';
+    }
     atk.attack.hasHit = true;
     atk.attack.hitCount++;
     atk.attack.lastHitF = atk.attack.frame;
@@ -880,6 +981,11 @@ export function resolveHits(a, b, fx) {
       fx.shake(isSpecial ? 7 : 4);
       fx.floatText(hx, hy - 30, `-${att.dmg}`, '#ffffff', 24);
       if (isSpecial) fx.burst(hx, hy, att.weapon, false);
+      // Yaksha Rise connects in an explosion of violet flame (BUILD 4).
+      if (kind === 'clawrise') {
+        fx.burst(hx, hy, 'claw', true);
+        fx.sound('purpleHit');
+      }
       fx.sound(att.weapon === 'flame' ? 'flameHit'
         : att.weapon === 'claw' ? 'clawHit'
         : att.weapon === 'sword' ? 'swordHit'

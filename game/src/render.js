@@ -236,6 +236,20 @@ export class Renderer {
     const hipY = -72 + bob + crouchY * 0.4;
     const shoulderY = -108 + bob + crouchY * 0.3;
 
+    // Yaksha Rise: violet flame claw arcs around the rising claw.
+    if (atk && atk.kind === 'clawrise' && atk.frame >= ATTACKS.clawrise.startup - 2) {
+      ctx.globalAlpha *= 0.9;
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 3; i++) {
+        ctx.strokeStyle = i === 1 ? '#e08cff' : '#9b30ff';
+        ctx.lineWidth = i === 1 ? 4 : 6;
+        ctx.beginPath();
+        ctx.arc(24, shoulderY - 26, 30 + i * 13, -1.0 + i * 0.38 + atk.frame * 0.06, 0.55 + i * 0.38 + atk.frame * 0.06);
+        ctx.stroke();
+      }
+      ctx.globalAlpha /= 0.9;
+    }
+
     // Spin kick: whirlwind arcs around the extended leg.
     if (atk && atk.kind === 'spin' && atk.frame >= ATTACKS.spin.startup) {
       ctx.strokeStyle = d.accent;
@@ -675,6 +689,35 @@ export class Renderer {
           ctx.ellipse(i * 11, -th / 2, 6, th / 2, 0, 0, Math.PI * 2);
           ctx.fill();
         }
+        ctx.restore();
+        continue;
+      }
+      if (pr.kind === 'swordwave') {
+        // Yukishiro's sword-ki: a pale crescent of force, edge first.
+        ctx.save();
+        ctx.translate(pr.x, pr.y);
+        ctx.scale(Math.sign(pr.vx) || 1, 1);
+        const fade = Math.min(1, pr.life / 8);
+        ctx.globalAlpha = fade;
+        const g = ctx.createRadialGradient(0, 0, 2, 0, 0, pr.r * 1.9);
+        g.addColorStop(0, 'rgba(234,247,255,0.5)');
+        g.addColorStop(0.6, 'rgba(122,215,255,0.28)');
+        g.addColorStop(1, 'rgba(122,215,255,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(0, 0, pr.r * 1.9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.arc(0, 0, pr.r, -1.15, 1.15);
+        ctx.stroke();
+        ctx.strokeStyle = '#7ad7ff';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(-4, 0, pr.r * 0.66, -1.05, 1.05);
+        ctx.stroke();
         ctx.restore();
         continue;
       }
