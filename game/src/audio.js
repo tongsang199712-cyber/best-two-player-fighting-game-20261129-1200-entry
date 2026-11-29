@@ -94,6 +94,10 @@ export class SoundBank {
 
   // ---- strike sounds, per weapon ----
   punch() { this._tone(160, 0.1, 'sine', 0.9, 55); this._noise(0.08, 0.5, 900, 300); }
+  // BUILD 7: the rising-uppercut SLAM — a deep sub thud that drops
+  // to 32 Hz, a hard mid crack and a low noise body. Heavier than
+  // any other strike sound in the game.
+  dragonHit() { this._tone(72, 0.24, 'sine', 1.0, 32); this._tone(196, 0.07, 'square', 0.18, 120); this._noise(0.15, 0.65, 520, 130); }
   kick() { this._tone(110, 0.14, 'sine', 1.0, 40); this._noise(0.12, 0.6, 600, 200); }
   flameHit() { this._tone(120, 0.16, 'sine', 0.9, 45); this._noise(0.2, 0.65, 480, 1600); this._noise(0.1, 0.3, 2200, 700); }
   clawHit() {

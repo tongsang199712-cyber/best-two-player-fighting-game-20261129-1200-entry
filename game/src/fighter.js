@@ -38,6 +38,12 @@ const DOWN_FRAMES = 52;
 const GETUP_FRAMES = 16;
 
 const DRAGON_LIKE = ['dragon', 'flamedp', 'swallow', 'clawrise'];
+// BUILD 7: the three classic rising uppercuts the user named —
+// Sosuke's Rising Heavens Fist, Enshin's Demon Flame Rise, Genya's
+// Yaksha Rise. A connect SLAMS the foe down (hard knockdown) with
+// the heaviest impact feedback in the game. (Yukishiro's Swallow
+// Return shares the rising mechanics but keeps its own feel.)
+const DRAGON_HARD = ['dragon', 'flamedp', 'clawrise'];
 const CAST_KINDS = ['fireball', 'groundflame', 'flamewave', 'super', 'pillarCast'];
 const DASH_SLASH = { iaidash: 16.5, phantom: 13.5 };
 const DASH_CINE = ['dashgrab', 'superrave', 'supercut'];
@@ -193,7 +199,13 @@ export class Fighter {
       d.startup = Math.max(2, d.startup - this.def.fastNormals);
     }
     if (k === 'fireball' || k === 'groundflame' || k === 'flamewave') d.dmg = this.def.projDmg;
-    else if (DRAGON_LIKE.includes(k)) d.dmg = this.def.dpDmg;
+    else if (DRAGON_LIKE.includes(k)) {
+      d.dmg = this.def.dpDmg;
+      // BUILD 7: a rising uppercut ALWAYS ends in a hard knockdown —
+      // launched, slammed down, lying, then the getup. Guaranteed by
+      // construction here, not just by the frame table's hard flag.
+      if (DRAGON_HARD.includes(k)) d.hard = true;
+    }
     else if (k === 'spin') {
       const maxHits = (SPIN_TRAVEL[this.attack.strength] || SPIN_TRAVEL.L).maxHits;
       d.dmg = Math.max(3, Math.round(this.def.spinDmg / maxHits));
@@ -766,8 +778,10 @@ export class Fighter {
   updateFlykick(atk, a, fx) {
     if (atk.phase === 'start' && atk.frame >= a.startup) {
       atk.phase = 'fly';
-      this.vy = -9.5;
-      this.vx = this.facing * 8.6;
+      // BUILD 7: the dive RUSHES — launch vx 8.6 -> 12.4 px/f (the
+      // arc keeps its shape, just flown faster and further).
+      this.vy = -9.8;
+      this.vx = this.facing * 12.4;
       this.onGround = false;
       fx.dust(this.x, this.y, 6);
     }
@@ -1023,9 +1037,14 @@ export function resolveHits(a, b, fx) {
       fx.sparks(hx, hy, '#7ad7ff', isSpecial ? 12 : 8);
       fx.sound('block');
     } else {
+      // BUILD 7: a connected rising uppercut is the hardest impact
+      // in the game — a fat spark burst, a shockwave ring and a
+      // screen shake well past any other special's.
+      const dragonSlam = DRAGON_HARD.includes(kind);
       fx.sparks(hx, hy, DRAGON_LIKE.includes(kind) ? '#ffd23e' : atk.def.light,
-        isSpecial ? 24 : (kind === 'hk' ? 20 : 13));
-      fx.shake(isSpecial ? 7 : 4);
+        dragonSlam ? 36 : (isSpecial ? 24 : (kind === 'hk' ? 20 : 13)));
+      if (dragonSlam) fx.ring(hx, hy, '#ffd23e');
+      fx.shake(dragonSlam ? 11 : (isSpecial ? 7 : 4));
       fx.floatText(hx, hy - 30, `-${att.dmg}`, '#ffffff', 24);
       if (isSpecial) fx.burst(hx, hy, att.weapon, false);
       // Yaksha Rise connects in an explosion of violet flame (BUILD 4).
@@ -1033,10 +1052,17 @@ export function resolveHits(a, b, fx) {
         fx.burst(hx, hy, 'claw', true);
         fx.sound('purpleHit');
       }
-      fx.sound(att.weapon === 'flame' ? 'flameHit'
-        : att.weapon === 'claw' ? 'clawHit'
-        : att.weapon === 'sword' ? 'swordHit'
-        : PUNCH_KINDS.has(kind) ? 'punch' : 'kick');
+      if (dragonSlam) {
+        // The deep slam thud under everything; the flame rise keeps
+        // its fire crackle layered on top.
+        fx.sound('dragonHit');
+        if (kind === 'flamedp') fx.sound('flameHit');
+      } else {
+        fx.sound(att.weapon === 'flame' ? 'flameHit'
+          : att.weapon === 'claw' ? 'clawHit'
+          : att.weapon === 'sword' ? 'swordHit'
+          : PUNCH_KINDS.has(kind) ? 'punch' : 'kick');
+      }
     }
   }
 }

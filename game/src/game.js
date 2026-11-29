@@ -129,12 +129,14 @@ export class Game {
 
   // BUILD 6: the Crimson Lotus Kick's landing splash — a fan of
   // flame bursting where the diving kick comes down. A real, short-
-  // lived hitbox (r 70) that covers the landing: it catches a foe
-  // standing in the landing zone even when the kick itself flew past.
+  // lived hitbox that covers the landing: it catches a foe standing
+  // in the landing zone even when the kick itself flew past.
+  // BUILD 7: the fan is BIGGER — r 70 -> 110, and the renderer draws
+  // the same radius (what you see is what burns).
   spawnFlameSplash(owner) {
     const x = owner.x + owner.facing * 44;
     this.projectiles.push({
-      kind: 'splash', owner, x, y: GROUND_Y - 18, vx: 0, r: 70,
+      kind: 'splash', owner, x, y: GROUND_Y - 18, vx: 0, r: 110,
       hits: 1, hitCount: 0, lastHitAt: -99, life: 13, spin: 0,
       att: { dmg: 5, hitstun: 12, blockstun: 8, kb: 5, launch: 0, level: 'mid', hard: false, hitstop: 4, chip: 1, kind: 'splash', weapon: 'flame' },
     });

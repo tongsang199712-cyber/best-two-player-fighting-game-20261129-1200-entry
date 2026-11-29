@@ -1,4 +1,4 @@
-// Neon Clash DX — BUILD 6 configuration: arena, fighters, frame data.
+// Neon Clash DX — BUILD 7 configuration: arena, fighters, frame data.
 //
 // Four original fighters, each an homage to a classic arcade archetype
 // with its own identity, move set and super — no names, art or assets
@@ -27,7 +27,7 @@ export const ARENA_RIGHT = VIEW_W - 60;
 export const ROUND_TIME = 60;
 export const ROUNDS_TO_WIN = 2;
 export const GRAVITY = 0.8;
-export const BUILD = 'BUILD 6 · NEON CLASH DX';
+export const BUILD = 'BUILD 7 · NEON CLASH DX';
 
 // Move slots resolve through each fighter's `slots`: the same motions
 // (quarter-circle forward + punch, dragon-punch motion + punch,
@@ -172,7 +172,10 @@ export const ATTACKS = {
   chk: { startup: 11, active: 4, recovery: 22, dmg: 9,  hitstun: 18, blockstun: 11, kb: 7,   launch: 0,     level: 'low', hard: true,  hitstop: 6, chip: 1 },
   // Sosuke — wave / rising fist / cyclone.
   fireball: { startup: 13, active: 1, recovery: 26, dmg: 0, hitstun: 14, blockstun: 9, kb: 5, launch: 0, level: 'mid', hard: false, hitstop: 4, chip: 1, weapon: 'fist' },
-  dragon:   { startup: 5,  active: 12, recovery: 14, dmg: 0, hitstun: 22, blockstun: 12, kb: 6, launch: -12.5, level: 'mid', hard: true, hitstop: 7, chip: 2, invuln: 7, landLag: 10, riseVy: -14.2, riseVx: 2.3, weapon: 'fist' },
+  // BUILD 7: the whole rising family hits like a truck — hitstop 10
+  // (a heavy punch is 5) and a taller launch, so a connected rise
+  // reads as SLAMMED down, not floated: launch + hard knockdown.
+  dragon:   { startup: 5,  active: 12, recovery: 14, dmg: 0, hitstun: 22, blockstun: 12, kb: 6, launch: -13.5, level: 'mid', hard: true, hitstop: 10, chip: 2, invuln: 7, landLag: 10, riseVy: -14.2, riseVx: 2.3, weapon: 'fist' },
   spin:     { startup: 8,  active: 60, recovery: 26, dmg: 0, hitstun: 13, blockstun: 9, kb: 5, launch: 0, level: 'mid', hard: false, hitstop: 5, chip: 1, weapon: 'fist' },
   super:    { startup: 16, active: 1, recovery: 56, dmg: 6, hitstun: 20, blockstun: 12, kb: 8, launch: -5, level: 'mid', hard: true, hitstop: 9, chip: 2, weapon: 'fist' },
   // Enshin — flame rekka / dark flame wave / flame rise / diving kick / pillar cast.
@@ -186,20 +189,23 @@ export const ATTACKS = {
   chainF1: { startup: 7, active: 3, recovery: 17, dmg: 7, hitstun: 13, blockstun: 8, kb: 3, launch: 0, level: 'mid', hard: false, hitstop: 4, chip: 0, step: 9.5, weapon: 'flame' },
   chainF2: { startup: 6, active: 3, recovery: 17, dmg: 7, hitstun: 13, blockstun: 8, kb: 3, launch: 0, level: 'mid', hard: false, hitstop: 4, chip: 0, step: 5.0, weapon: 'flame' },
   chainF3: { startup: 8, active: 4, recovery: 21, dmg: 9, hitstun: 18, blockstun: 10, kb: 6, launch: -7, level: 'mid', hard: true, hitstop: 6, chip: 1, step: 4.0, weapon: 'flame' },
-  flamedp: { startup: 5, active: 12, recovery: 15, dmg: 0, hitstun: 22, blockstun: 12, kb: 6, launch: -12, level: 'mid', hard: true, hitstop: 7, chip: 2, invuln: 7, landLag: 10, riseVy: -13.6, riseVx: 2.0, weapon: 'flame' },
+  flamedp: { startup: 5, active: 12, recovery: 15, dmg: 0, hitstun: 22, blockstun: 12, kb: 6, launch: -13, level: 'mid', hard: true, hitstop: 10, chip: 2, invuln: 7, landLag: 10, riseVy: -13.6, riseVx: 2.0, weapon: 'flame' },
   // BUILD 6 buff (was startup 9 / dmg 11 / blockstun 10 / landing
   // recovery 20 — all risk, no reward): it leaves the ground 2f
   // sooner, hits for 15, holds the guard 4f longer, lands in 12f,
   // bounces off a guard instead of dying at the foe's feet, and its
   // landing bursts into a fan of flame (see spawnFlameSplash).
-  flykick: { startup: 7, active: 34, recovery: 12, dmg: 15, hitstun: 18, blockstun: 14, kb: 7, launch: -5, level: 'high', hard: false, hitstop: 7, chip: 1, weapon: 'flame' },
+  // BUILD 7: SPEED — one more frame off the startup and the dive
+  // itself launches far faster (see updateFlykick: vx 8.6 -> 12.4).
+  // Damage / guard bounce / landing recovery stay at BUILD 6 values.
+  flykick: { startup: 6, active: 34, recovery: 12, dmg: 15, hitstun: 18, blockstun: 14, kb: 7, launch: -5, level: 'high', hard: false, hitstop: 7, chip: 1, weapon: 'flame' },
   pillarCast: { startup: 18, active: 1, recovery: 40, dmg: 0, hitstun: 14, blockstun: 9, kb: 5, launch: 0, level: 'mid', hard: false, hitstop: 5, chip: 1, weapon: 'flame' },
   // Genya — ground flame / claw rekka / rising claw / dash grab / rave.
   groundflame: { startup: 12, active: 1, recovery: 24, dmg: 0, hitstun: 14, blockstun: 9, kb: 5, launch: 0, level: 'mid', hard: false, hitstop: 4, chip: 1, weapon: 'claw' },
   chainC1: { startup: 6, active: 3, recovery: 16, dmg: 6, hitstun: 12, blockstun: 7, kb: 3, launch: 0, level: 'mid', hard: false, hitstop: 4, chip: 0, step: 5.0, weapon: 'claw' },
   chainC2: { startup: 6, active: 3, recovery: 16, dmg: 6, hitstun: 12, blockstun: 7, kb: 3, launch: 0, level: 'mid', hard: false, hitstop: 4, chip: 0, step: 5.0, weapon: 'claw' },
   chainC3: { startup: 7, active: 4, recovery: 19, dmg: 8, hitstun: 16, blockstun: 9, kb: 6, launch: 0, level: 'mid', hard: true, hitstop: 6, chip: 1, step: 4.0, weapon: 'claw' },
-  clawrise: { startup: 5, active: 11, recovery: 15, dmg: 0, hitstun: 20, blockstun: 11, kb: 6, launch: -11.5, level: 'mid', hard: true, hitstop: 7, chip: 2, invuln: 7, landLag: 10, riseVy: -13.8, riseVx: 2.2, weapon: 'claw' },
+  clawrise: { startup: 5, active: 11, recovery: 15, dmg: 0, hitstun: 20, blockstun: 11, kb: 6, launch: -12.5, level: 'mid', hard: true, hitstop: 10, chip: 2, invuln: 7, landLag: 10, riseVy: -13.8, riseVx: 2.2, weapon: 'claw' },
   dashgrab: { startup: 5, active: 26, recovery: 18, dmg: 0, hitstun: 0, blockstun: 0, kb: 0, launch: 0, level: 'throw', hard: true, hitstop: 4, chip: 0, weapon: 'claw' },
   superrave: { startup: 6, active: 30, recovery: 20, dmg: 0, hitstun: 0, blockstun: 0, kb: 0, launch: 0, level: 'throw', hard: true, hitstop: 5, chip: 0, weapon: 'claw' },
   // Yukishiro — iaido dash slash / swallow / phantom / fine snow / requiem.

@@ -750,27 +750,27 @@ export class Renderer {
       if (pr.kind === 'splash') {
         // The Crimson Lotus landing splash: a low, wide fan of flame
         // bursting across the floor where the diving kick came down,
-        // fading over its short life. Drawn ~150px wide — the r-70
-        // hitbox it carries.
+        // fading over its short life. BUILD 7: drawn ~228px wide —
+        // the r-110 hitbox it carries (visual == hitbox).
         ctx.save();
         ctx.translate(pr.x, GROUND_Y);
         const fade = Math.min(1, pr.life / 6);
         ctx.globalAlpha = fade;
-        const flick = Math.sin(this.time / 2.2 + pr.x * 0.05) * 5;
-        const gg = ctx.createRadialGradient(0, -12, 2, 0, -12, 76);
+        const flick = Math.sin(this.time / 2.2 + pr.x * 0.05) * 6;
+        const gg = ctx.createRadialGradient(0, -14, 2, 0, -14, 118);
         gg.addColorStop(0, '#ffffff');
         gg.addColorStop(0.3, '#ffc46b');
         gg.addColorStop(0.65, '#ff7a1a');
         gg.addColorStop(1, 'rgba(255,61,0,0)');
         ctx.fillStyle = gg;
         ctx.beginPath();
-        ctx.ellipse(0, -12, 74, 30 + flick, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, -14, 114, 42 + flick, 0, 0, Math.PI * 2);
         ctx.fill();
         for (let i = -3; i <= 3; i++) {
-          const th = 30 + Math.sin(this.time / 3 + i * 1.7) * 9;
+          const th = 44 + Math.sin(this.time / 3 + i * 1.7) * 11;
           ctx.fillStyle = i % 2 === 0 ? '#ff3d00' : '#ff7a1a';
           ctx.beginPath();
-          ctx.ellipse(i * 17, -th / 2, 8, th / 2, i * 0.09, 0, Math.PI * 2);
+          ctx.ellipse(i * 26, -th / 2, 10, th / 2, i * 0.09, 0, Math.PI * 2);
           ctx.fill();
         }
         ctx.restore();

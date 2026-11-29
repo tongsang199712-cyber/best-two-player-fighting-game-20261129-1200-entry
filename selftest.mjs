@@ -831,8 +831,8 @@ try {
   // splash with its own hitbox.
   await freshMatch('enshin', 'sosuke', 420, 900);
   const lotusStats = await evalJs(ws, `(() => { const g = window.__game; g.p1.startAttack('flykick'); const d = g.p1.attackData(); return { startup: d.startup, dmg: d.dmg, blockstun: d.blockstun, recovery: d.recovery }; })()`);
-  check('B6 crimson lotus buffs: startup 7 (was 9), dmg 14 (was 10), blockstun 14 (was 10), landing recovery 12 (was 20)',
-    lotusStats.startup === 7 && lotusStats.dmg === 14 && lotusStats.blockstun === 14 && lotusStats.recovery === 12, JSON.stringify(lotusStats));
+  check('B7 crimson lotus numbers: startup 6 (B6: 7, B5: 9), dmg 14, blockstun 14, landing recovery 12 — BUILD 7 changed ONLY the speed',
+    lotusStats.startup === 6 && lotusStats.dmg === 14 && lotusStats.blockstun === 14 && lotusStats.recovery === 12, JSON.stringify(lotusStats));
 
   // A BLOCKED lotus is no longer a free punish: the kick bounces off
   // the guard and the landing is 12f behind a flame splash, so the
@@ -907,6 +907,91 @@ try {
   await evalJs(ws, `(() => { const g = window.__game; g.p1.meter = 100; g.p1.startAttack('pillarCast'); return true; })()`);
   const pillarSize = await poll(`(() => { const p = window.__game.projectiles.find((q) => q.kind === 'pillar'); return p ? (p.boxW === 132 && p.boxH === 368 ? 'ok' : p.boxW + 'x' + p.boxH) : null; })()`, 1500);
   check('B6 serpent pillars erupt at 132x368 (was 100x320)', pillarSize === 'ok', JSON.stringify(pillarSize));
+
+  // --- BUILD 7: the lotus dive is FAST, its landing fire is WIDE,
+  // and a rising uppercut SLAMS (hard knockdown + heavy impact) ---
+  // Flykick speed, measured live: frames from startAttack to first
+  // damage on a dummy 400px away, plus peak flight velocity.
+  // BUILD 6 baseline (startup 7, launch vx 8.6): 56 frames, vx 8.6.
+  await freshMatch('enshin', 'sosuke', 300, 700);
+  const fkT0 = await evalJs(ws, `(() => { const g = window.__game; const t0 = g.time; g.p1.startAttack('flykick'); window.__fk7 = { maxVx: 0, hitT: -1 }; return t0; })()`);
+  let fkFrames = -1, fkMaxVx = 0;
+  { const t0 = Date.now();
+    while (Date.now() - t0 < 3000) {
+      const s = await evalJs(ws, `(() => { const g = window.__game; const f = window.__fk7; if (g.p1.attack && g.p1.attack.kind === 'flykick') f.maxVx = Math.max(f.maxVx, Math.abs(g.p1.vx)); if (f.hitT < 0 && g.p2.hp < 100) f.hitT = g.time; return { hitT: f.hitT, maxVx: Math.round(f.maxVx * 10) / 10 }; })()`);
+      fkMaxVx = s.maxVx;
+      if (s.hitT > 0) { fkFrames = s.hitT - fkT0; break; }
+      await sleep(16);
+    } }
+  check('B7 crimson lotus dive is FAST: startup->hit <= 40f at 400px (BUILD 6: 56f), flight vx >= 11.5 (was 8.6)',
+    fkFrames > 0 && fkFrames <= 40 && fkMaxVx >= 11.5, `frames=${fkFrames} maxVx=${fkMaxVx}`);
+
+  // The landing splash is r110 now (was r70): read the live radius,
+  // then prove the wider fan burns — a dummy whose near edge sits
+  // OUTSIDE the old fan (centre distance 95 from the splash centre;
+  // the old r70 reach ended at 114 from the landing point, his near
+  // edge is at 117) but inside the new one.
+  await freshMatch('enshin', 'sosuke', 300, 1180);
+  await evalJs(ws, `window.__game.p1.startAttack('flykick');`);
+  const splashR = await poll(`(() => { const p = window.__game.projectiles.find((q) => q.kind === 'splash'); return p ? p.r : null; })()`, 2200);
+  check('B7 the landing splash radius is 110 (was 70)', splashR === 110, `r=${splashR}`);
+  let landX7 = 0;
+  { const t0 = Date.now();
+    while (Date.now() - t0 < 2200 && !landX7) {
+      const s = await evalJs(ws, `(() => { const g = window.__game; return g.p1.onGround && !g.p1.attack ? Math.round(g.p1.x) : 0; })()`);
+      if (s) landX7 = s; else await sleep(30);
+    } }
+  await freshMatch('enshin', 'sosuke', 300, Math.min(1150, landX7 + 139));
+  await evalJs(ws, `window.__game.p1.startAttack('flykick');`);
+  let kickHit7 = false, hp7 = 100;
+  { const t0 = Date.now();
+    while (Date.now() - t0 < 2600) {
+      const s = await evalJs(ws, `(() => { const g = window.__game; return { hp: g.p2.hp, kh: g.p1.attack ? g.p1.attack.hasHit : false }; })()`);
+      if (s.kh) kickHit7 = true;
+      hp7 = s.hp;
+      if (s.hp < 100 && !kickHit7) break;
+      await sleep(25);
+    } }
+  check('B7 the WIDER splash burns a foe outside the old r-70 fan (kick flew past, splash did 5)',
+    landX7 > 0 && !kickHit7 && hp7 === 95, `landX=${landX7} kickHit=${kickHit7} hp=${hp7}`);
+
+  // Rising uppercuts SLAM: all three, vs a standing foe and vs a
+  // jump-in — the victim must be launched, hit the floor into DOWN,
+  // then GETUP, then idle. And the family's hitstop must beat a
+  // heavy punch's.
+  await freshMatch('sosuke', 'enshin', 420, 900);
+  const hpStop = await evalJs(ws, `(() => { const g = window.__game; g.p1.startAttack('hp'); return g.p1.attackData().hitstop; })()`);
+  const dpTrace = async (atkId, vicId, kind, jump) => {
+    await freshMatch(atkId, vicId, 420, 545);
+    if (jump) await evalJs(ws, `(() => { const g = window.__game; g.p2.vy = -10.5; g.p2.onGround = false; g.p2.state = 'jump'; return true; })()`);
+    await evalJs(ws, `window.__game.p1.startAttack('${kind}');`);
+    const seen = [];
+    let last = '';
+    const t0 = Date.now();
+    while (Date.now() - t0 < 3500) {
+      const s = await evalJs(ws, `(() => { const g = window.__game; return { st: g.p2.state, air: !g.p2.onGround }; })()`);
+      const tag = s.st + (s.air ? '/air' : '');
+      if (tag !== last) { seen.push(tag); last = tag; }
+      if (s.st === 'idle' && seen.includes('down') && seen.includes('getup')) break;
+      await sleep(14);
+    }
+    return seen;
+  };
+  for (const [atkId, vicId, kind, label] of [
+    ['sosuke', 'enshin', 'dragon', 'Rising Heavens Fist'],
+    ['enshin', 'sosuke', 'flamedp', 'Demon Flame Rise'],
+    ['genya', 'sosuke', 'clawrise', 'Yaksha Rise'],
+  ]) {
+    const stand = await dpTrace(atkId, vicId, kind, false);
+    check(`B7 ${label} knocks a STANDING foe down (launched -> down -> getup)`,
+      stand.includes('hit/air') && stand.includes('down') && stand.includes('getup'), stand.join(' -> '));
+    const jumpT = await dpTrace(atkId, vicId, kind, true);
+    check(`B7 ${label} slams a JUMP-IN out of the air (hit/air -> down -> getup)`,
+      jumpT.includes('hit/air') && jumpT.includes('down') && jumpT.includes('getup'), jumpT.join(' -> '));
+    await freshMatch(atkId, vicId, 420, 900);
+    const dpStop = await evalJs(ws, `(() => { const g = window.__game; g.p1.startAttack('${kind}'); return g.p1.attackData().hitstop; })()`);
+    check(`B7 ${label} hitstop beats a heavy punch's`, dpStop >= hpStop, `dp=${dpStop} hp=${hpStop}`);
+  }
 
   // B4-9. Yukishiro's buffs, as numbers.
   await freshMatch('yukishiro', 'sosuke', 420, 900);
